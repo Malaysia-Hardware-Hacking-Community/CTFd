@@ -1,0 +1,22 @@
+[
+  "Practice with the gift flag `1234567890`. Read your score at UUID `0xff01` before and after your first submission to UUID `0xff02`.",
+  "In service `0x00ff`, read the characteristic with UUID `0xff03`. Decode the returned bytes as ASCII to get the flag.",
+  "Read the prompt at UUID `0xff04`. Calculate the MD5 hash of the name in the badge’s Bluetooth advertisement. Preserve the capitalization and omit any trailing newline. The flag is the full 32-character hash in lowercase hexadecimal.",
+  "Read the Device Name characteristic at UUID `0x2a00` in the Generic Access service. The flag is the complete text you read there. It differs from the name in the badge’s Bluetooth advertisement.",
+  "Write any single byte to UUID `0xff05`. Read the same characteristic to get the flag.",
+  "Read the prompt at UUID `0xff06`. Write the requested text back to that characteristic as ASCII, without quotation marks or a newline. Read it again to get the flag.",
+  "Read the hexadecimal number in the prompt at UUID `0xff07`. Write that number as a single byte to the same characteristic. Read it again to get the flag.",
+  "Read the prompt at UUID `0xff08`. It gives a decimal handle for the destination characteristic. Find that characteristic by UUID `0xff09` and write the requested byte to it. Read `0xff08` again to get the flag.",
+  "Write one byte to UUID `0xff0a` and read the result. Find the byte that replaces the prompt with the flag.",
+  "Keep reading UUID `0xff0b` until the flag replaces the prompt. The badge counts reads across all challenges, so the number of reads you need can vary.",
+  "Listen for notifications from `0xff0c` while you write one byte to it. Read the flag from the single notification the device sends.",
+  "Read the instructions at `0xff0d`. Listen for an indication from `0xff0e` while you write one byte to `0xff0e`. The indication contains the flag.",
+  "Listen for notifications from `0xff0f` while you write one byte to it. Keep listening after the first message to receive the flag.",
+  "Read the instructions at `0xff10`. Listen for indications from `0xff11` while you write one byte to `0xff11`. Have your client confirm each indication to receive the next message. The final message contains the flag.",
+  "Read `0xff12` to find the Bluetooth address the device expects from your client. Use a lab adapter with that address to reconnect, then read `0xff12` for the flag. If you change the adapter's address, restore the original address afterward.",
+  "Read `0xff13` to find the required maximum transmission unit (MTU). Negotiate that ATT MTU with the device, then read `0xff13` again for the flag.",
+  "Read `0xff14` to find the requested text. Write that text back as ASCII using a write request with a response. After the response arrives, read the full flag from `0xff14`.",
+  "The device lists no Notify property for `0xff15`. Listen for a notification while you write one byte to this characteristic and recover the flag from the message.",
+  "Listen for a notification while you write one byte to `0xff16`. Then read `0xff16`. Join the two halves of the flag without spaces, with the read value first and the notification value second.",
+  "Read `0xff17`. Calculate the MD5 hash of the GitHub handle shown on [the author's profile](https://github.com/gluppler). Use the form `@username` with no trailing newline. The flag is the full 32-character hash in lowercase hexadecimal."
+]

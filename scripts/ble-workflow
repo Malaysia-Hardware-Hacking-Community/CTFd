@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+umask 077
+export LD_LIBRARY_PATH="$PWD/.venv/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+python=${PYTHON:-.venv/bin/python}
+[ "$#" -le 1 ] || { echo "Expected one workflow action." >&2; exit 2; }
+case "${1:-check}" in
+    check) set -- ;;
+    import) set -- --apply ;;
+    review) exec "$python" -m scripts.ble_review ;;
+    *) echo "Usage: scripts/ble-workflow [check|import|review]" >&2; exit 2 ;;
+esac
+exec 9<scripts/ble.py
+flock -n 9 || { echo 'Another MHHC-BLE check or import is running.' >&2; exit 1; }
+snapshot() {
+    sha256sum scripts/ble*.py scripts/ble_tasks.json scripts/ble_commands.md scripts/ble-workflow \
+        ../MHHC-BLE/docs/*.md ../MHHC-BLE/docs/*/*.md ../MHHC-BLE/main/gatts_table_creat_demo.c
+}
+before=$(snapshot)
+"$python" -m scripts.ble_checks
+if [ "$#" -gt 0 ]; then
+    "$python" -m scripts.ble_review
+fi
+after=$(snapshot)
+[ "$before" = "$after" ] || { echo 'Inputs changed during verification. Rerun the workflow.' >&2; exit 1; }
+exec "$python" -m scripts.ble "$@"
