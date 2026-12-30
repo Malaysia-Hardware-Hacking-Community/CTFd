@@ -11,7 +11,7 @@ from pathlib import Path
 
 HERDR = shutil.which("herdr")
 REVIEWS = {
-    "grok": "Check scripts/ble.py for duplicate handling, conflict rejection and safe retries.",
+    "grok": "Check scripts/ble.py for correct 100/250/500 scores, safe upgrades and conflict rejection.",
     "opencode": "Review scripts/ble_commands.md and all 20 tasks in scripts/ble_tasks.json for clear actions and order.",
 }
 

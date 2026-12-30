@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from CTFd import create_app
-from CTFd.cache import clear_challenges, clear_pages
+from CTFd.cache import clear_challenges, clear_pages, clear_standings
 from CTFd.constants.themes import DEFAULT_THEME
 from CTFd.models import Challenges, Flags, Pages, db
 from CTFd.utils import get_config
@@ -15,6 +15,12 @@ from scripts.ble_source import load_source
 
 SOURCE = Path(__file__).resolve().parents[2] / "MHHC-BLE"
 CATEGORY = "MHHC-BLE"
+POINTS = {"Easy": 100, "Medium": 250, "Hard": 500}
+TIERS = {
+    "Easy": (1, 2, 3, 4, 5, 6, 7, 20),
+    "Medium": (8, 9, 10, 11, 12, 13, 14, 17),
+    "Hard": (15, 16, 18, 19),
+}
 SUBMIT = (
     "Write the raw flag as ASCII to UUID `0xff02` on the `M0DUL0CTF` badge. "
     "For flags longer than 20 bytes, use a long write or increase the ATT MTU.\n\n"
@@ -30,7 +36,7 @@ COMMANDS = {
     "format": "markdown",
     "link_target": None,
 }
-REVIEWED = "23347fdaef1a03939be554165e87da1876b2582ba32a68e58fb340409b906c58"
+REVIEWED = "0316b8ed238c5672dcc296c6279fbe5bfc96fd2b8b819aaf88e18a680f385cd2"
 
 
 def catalog(root=SOURCE):
@@ -38,6 +44,9 @@ def catalog(root=SOURCE):
     tasks = json.loads(Path(__file__).with_name("ble_tasks.json").read_text("utf-8"))
     if not isinstance(tasks, list) or len(tasks) != len(source):
         raise ValueError("Expected one task per source flag")
+    levels = {n: level for level, numbers in TIERS.items() for n in numbers}
+    if set(levels) != set(source) or sum(map(len, TIERS.values())) != len(source):
+        raise ValueError("Each challenge must have exactly one difficulty")
     result = {}
     for n, (name, answer) in source.items():
         page = (root / f"docs/challenges/flag{n}.md").read_text("utf-8")
@@ -55,7 +64,7 @@ def catalog(root=SOURCE):
             )
         ):
             raise ValueError(f"Flag {n} has invalid wording or missing UUIDs")
-        description = f"{task}\n\n{SUBMIT}"
+        description = f"**{levels[n]}**\n\n{task}\n\n{SUBMIT}"
         for i, (_, wrapped) in source.items():
             raw = wrapped.removeprefix("M0DUL0CTF{").removesuffix("}")
             if raw in COMMANDS["content"] or (
@@ -70,7 +79,7 @@ def catalog(root=SOURCE):
                 "description": description,
                 "type": "standard",
                 "state": "visible",
-                "value": 100,
+                "value": POINTS[levels[n]],
                 "function": "static",
                 "max_attempts": 0,
                 "logic": "any",
@@ -108,12 +117,23 @@ def reconcile(records, apply=False):
                 raise ValueError(f"Unexpected or duplicate challenge ID {row.id}")
             existing[key] = row
     missing = []
+    upgrades = []
     for n, (fields, answer) in records.items():
         row = existing.get(fields["name"].casefold())
         if row is None:
             missing.append((fields, answer))
             continue
+        # Only migrate the original, unlabelled 100-point version.
+        legacy = (
+            apply
+            and row.value == 100
+            and row.description == fields["description"].partition("\n\n")[2]
+        )
+        if legacy:
+            upgrades.append((row, fields))
         for field, expected in fields.items():
+            if legacy and field in ("value", "description"):
+                continue
             if getattr(row, field) != expected:
                 raise ValueError(f"Flag {n} differs in {field}")
         if any(
@@ -145,21 +165,27 @@ def reconcile(records, apply=False):
         getattr(page, key) != value for key, value in COMMANDS.items()
     ):
         raise ValueError("Conflicting BLE commands page")
+    for row, fields in upgrades:
+        row.value = fields["value"]
+        row.description = fields["description"]
     for fields, answer in missing:
         db.session.add(
             Challenges(**fields, flags=[Flags(type="static", content=answer)])
         )
-    if missing or page is None:
+    if missing or upgrades or page is None:
         db.session.commit()
         clear_pages()
         clear_challenges()
+        clear_standings()
     return len(missing)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--apply", action="store_true", help="Insert missing challenges"
+        "--apply",
+        action="store_true",
+        help="Insert missing challenges and upgrade original scores",
     )
     args = parser.parse_args()
     records = catalog()

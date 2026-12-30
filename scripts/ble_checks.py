@@ -87,6 +87,22 @@ class BleChecks(unittest.TestCase):
                 self.assertEqual(reconcile(records, apply=True), 20)
                 db.session.remove()
                 self.assertEqual(reconcile(records, apply=True), 0)
+                ids = {row.position: row.id for row in Challenges.query.all()}
+                for row in Challenges.query.all():
+                    row.value = 100
+                    row.description = row.description.partition("\n\n")[2]
+                db.session.commit()
+                with self.assertRaisesRegex(ValueError, "description"):
+                    reconcile(records)
+                self.assertEqual(reconcile(records, apply=True), 0)
+                self.assertEqual(
+                    {row.position: row.id for row in Challenges.query.all()}, ids
+                )
+                last = Challenges.query.filter_by(position=19).one()
+                last.value = 100
+                with self.assertRaisesRegex(ValueError, "differs in value"):
+                    reconcile(records, apply=True)
+                db.session.rollback()
                 setup_ctfd(app)
                 register_user(app)
                 client = login_as_user(app)
@@ -108,6 +124,10 @@ class BleChecks(unittest.TestCase):
                 db.session.rollback()
                 listing = client.get("/api/v1/challenges").get_json()["data"]
                 self.assertEqual(len(listing), 20)
+                self.assertEqual(
+                    [item["value"] for item in listing],
+                    [100] * 7 + [250] * 7 + [500] * 2 + [250, 500, 500, 100],
+                )
                 set_config("incorrect_submissions_per_min", 1000)
                 for n, item in enumerate(listing, 1):
                     fields, answer = records[n]
@@ -115,6 +135,9 @@ class BleChecks(unittest.TestCase):
                     url = f"/api/v1/challenges/{item['id']}"
                     page = client.get(url).get_json()["data"]
                     self.assertEqual(page["description"], fields["description"])
+                    self.assertEqual(page["value"], item["value"])
+                    level = {100: "Easy", 250: "Medium", 500: "Hard"}[item["value"]]
+                    self.assertTrue(page["description"].startswith(f"**{level}**\n\n"))
                     self.assertTrue("flags" not in page and answer not in str(page))
                     for value, expected in [
                         (answer[10:-1], "incorrect"),
@@ -133,6 +156,8 @@ class BleChecks(unittest.TestCase):
                         self.assertEqual(
                             response.get_json()["data"]["status"], expected, f"Flag {n}"
                         )
+                scores = client.get("/api/v1/scoreboard").get_json()["data"]
+                self.assertEqual(scores[0]["score"], 4800)
                 self.assertEqual(reconcile(records), 0)
                 last = Challenges.query.filter_by(position=20).one()
                 last.flags[0].content = "wrong"
