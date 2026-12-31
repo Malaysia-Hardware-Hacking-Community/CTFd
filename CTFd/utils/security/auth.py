@@ -1,7 +1,7 @@
 import datetime
 import os
 
-from flask import session
+from flask import abort, request, session
 
 from CTFd.cache import clear_user_session
 from CTFd.exceptions import UserNotFoundException, UserTokenExpiredException
@@ -12,7 +12,18 @@ from CTFd.utils.security.csrf import generate_nonce
 from CTFd.utils.security.signing import hmac
 
 
+def admin_host_allowed():
+    host = get_app_config("ADMIN_HOST")
+    if not host:
+        return True
+    # Use the Host supplied by the ingress, before ProxyFix processes forwarded headers.
+    original = request.environ.get("werkzeug.proxy_fix.orig", request.environ)
+    return original.get("HTTP_HOST", "").lower() == host.lower()
+
+
 def login_user(user):
+    if user.type == "admin" and not admin_host_allowed():
+        abort(403)
     session["id"] = user.id
     session["nonce"] = generate_nonce()
     session["hash"] = hmac(user.password)

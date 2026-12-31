@@ -165,6 +165,7 @@ class ServerConfig(object):
     CROSS_ORIGIN_OPENER_POLICY: str = empty_str_cast(config_ini["security"].get("CROSS_ORIGIN_OPENER_POLICY")) \
         or "same-origin-allow-popups"
 
+    ADMIN_HOST = os.getenv("CTFD_ADMIN_HOST")
     TRUSTED_HOSTS: list[str] | None = None
     if config_ini["security"].get("TRUSTED_HOSTS"):
         TRUSTED_HOSTS = [

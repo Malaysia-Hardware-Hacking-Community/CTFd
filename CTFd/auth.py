@@ -19,7 +19,12 @@ from CTFd.utils.decorators.visibility import check_registration_visibility
 from CTFd.utils.helpers import error_for, get_errors, markup
 from CTFd.utils.logging import log
 from CTFd.utils.modes import TEAMS_MODE
-from CTFd.utils.security.auth import generate_preset_admin, login_user, logout_user
+from CTFd.utils.security.auth import (
+    admin_host_allowed,
+    generate_preset_admin,
+    login_user,
+    logout_user,
+)
 from CTFd.utils.security.email import (
     remove_email_confirm_token,
     remove_reset_password_token,
@@ -141,6 +146,8 @@ def reset_password(data=None):
         if request.method == "POST":
             password = request.form.get("password", "").strip()
             user = Users.query.filter_by(email=email_address).first_or_404()
+            if user.type == "admin" and not admin_host_allowed():
+                abort(403)
             if user.oauth_id:
                 return render_template(
                     "reset_password.html",
@@ -187,7 +194,7 @@ def reset_password(data=None):
 
         get_errors()
 
-        if not user:
+        if not user or (user.type == "admin" and not admin_host_allowed()):
             return render_template(
                 "reset_password.html",
                 infos=[

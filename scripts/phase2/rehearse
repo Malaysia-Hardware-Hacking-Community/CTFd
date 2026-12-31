@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Run as dev on the VM. No published ports, internet route, or writable origin mount.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/../.."
+dir=$PWD/scripts/phase2
+state=$(mktemp -d "${XDG_RUNTIME_DIR:?}/mhhc-trial-XXXXXXXX")
+name=${state##*/}
+image=localhost/mhhc-ctfd:"$name"
+cleanup() {
+    local failed=0
+    systemctl --user stop "$name-backup.timer" "$name-backup.service" 2>/dev/null || :
+    for part in app redis db; do
+        podman rm --time 2 --force --volumes --ignore "$name-$part" >/dev/null || failed=1
+    done
+    podman image rm --ignore "$image" >/dev/null || failed=1
+    rm -rf -- "$state"
+    if ((failed)); then echo "Check trial cleanup: $name" >&2; exit 1; fi
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+mkdir "$state/files" "$state/backups"
+# The base provides the exact Python runtime already used by the private site.
+git ls-files -z CTFd | tar -cf - --null -T - | tar -xf - -C "$state/files"
+cp "$dir/"*.py scripts/ble_brand.py "$state/files/"
+cat > "$state/Containerfile" <<'EOF'
+FROM localhost/mhhc-ctfd:ff353e29
+COPY --chown=1001:1001 ./ /opt/CTFd/
+EOF
+podman build --network=none --pull=never --quiet -f "$state/Containerfile" -t "$image" "$state/files"
+python3 - "$state" <<'PY'
+from pathlib import Path
+import secrets, sqlite3, sys
+p = Path(sys.argv[1])
+with sqlite3.connect('file:.data/mhhc-preview/ctfd.db?mode=ro',uri=True) as origin, sqlite3.connect(p/'source.db') as target:
+    origin.backup(target)
+    if target.execute('PRAGMA integrity_check').fetchone()!=('ok',):
+        sys.exit("Source snapshot failed integrity check")
+pw = secrets.token_hex(32)
+(p/'db.env').write_text(f'MARIADB_PASSWORD={pw}\nMARIADB_ROOT_PASSWORD={secrets.token_hex(32)}\n')
+(p/'app.env').write_text(f'DATABASE_URL=mysql+pymysql://ctfd:{pw}@127.0.0.1/ctfd_trial\nSECRET_KEY={secrets.token_hex(32)}\n')
+PY
+podman run -d --pull=never --name "$name-db" --network=none --log-driver=none \
+    --env-file "$state/db.env" -e MARIADB_DATABASE=ctfd_trial -e MARIADB_USER=ctfd \
+    --tmpfs /var/lib/mysql:rw,size=768m \
+    docker.io/library/mariadb:10.11 --bind-address=127.0.0.1 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci >/dev/null
+shared=(--pull=never --network="container:$name-db" --log-driver=none)
+podman run -d "${shared[@]}" --name "$name-redis" --tmpfs /data \
+    docker.io/library/redis:7.4-alpine redis-server --bind 127.0.0.1 --save '' --appendonly no >/dev/null
+podman run -d "${shared[@]}" --name "$name-app" --env-file "$state/app.env" \
+    -e CTFD_ADMIN_HOST=staff.test -e TRUSTED_HOSTS=staff.test,players.test \
+    -e REDIS_URL=redis://127.0.0.1:6379/0 -e REVERSE_PROXY=1,1,0,0,0 \
+    -e UPLOAD_FOLDER=/var/uploads -e LOG_FOLDER=/tmp/logs -e UPDATE_CHECK=false \
+    --tmpfs /tmp:rw,mode=1777 --tmpfs /var/uploads:rw,mode=1777 \
+    --entrypoint sh "$image" -c 'trap "exit 0" TERM; sleep infinity & wait' >/dev/null
+for _ in {1..45}; do
+    if podman exec "$name-db" healthcheck.sh --connect --innodb_initialized 2>/dev/null; then break; fi
+    sleep 1
+done
+podman exec "$name-db" healthcheck.sh --connect --innodb_initialized
+podman exec "$name-redis" redis-cli ping | grep -qx PONG
+podman exec -i "$name-app" python migrate.py < "$state/source.db" >"$state/migrate.log" 2>&1 || {
+    grep '^  File ' "$state/migrate.log" | tail -5 >&2 || :
+    echo 'Trial migration failed. Database values withheld.' >&2
+    exit 1
+}
+echo 'PASS migration'
+podman exec "$name-app" sh -c 'printf "upload fixture\n" > /var/uploads/recovery.txt'
+podman exec -d "$name-app" gunicorn 'CTFd:create_app()' -b 127.0.0.1:8000 \
+    -w 3 -k gevent --keep-alive 0 --error-logfile /tmp/gunicorn.log
+systemd-run --user --quiet --unit="$name-backup" --on-active=3s --on-unit-active=60s \
+    --timer-property=AccuracySec=1s --property=UMask=0077 \
+    "$dir/backup" "$name" "$state/backups"
+podman exec "$name-app" python -u traffic.py || {
+    podman exec "$name-app" grep -E 'Error:|Exception:|ERROR' /tmp/gunicorn.log | cut -c1-105 | tail -5
+    exit 1
+}
+systemctl --user stop "$name-backup.timer"
+find "$state/backups" -path "$state/backups/20*/SHA256SUMS" | wc -l | xargs echo 'Automatic snapshots:'
+test -n "$(find "$state/backups" -path "$state/backups/20*/SHA256SUMS" -print -quit)"
+"$dir/backup" "$name" "$state/backups"
+latest=$(find "$state/backups" -path "$state/backups/20*/SHA256SUMS" -print | sort | tail -1)
+cd "$(dirname "$latest")"
+sha256sum -c SHA256SUMS
+sql() { podman exec -i "$name-db" sh -c 'export MYSQL_PWD=$MARIADB_ROOT_PASSWORD; exec mariadb -uroot "$@"' sh "$@"; }
+sql -e 'CREATE DATABASE recovered CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+sql recovered < database.sql
+podman exec "$name-db" sh -ec '
+  export MYSQL_PWD=$MARIADB_ROOT_PASSWORD
+  mariadb-dump -uroot --single-transaction --quick --skip-comments --order-by-primary --no-tablespaces recovered
+' | cmp - database.sql
+mkdir recovered
+tar -xf uploads.tar -C recovered
+printf 'upload fixture\n' | cmp - recovered/recovery.txt
+[[ $(sql -BN recovered -e "SELECT COUNT(*) FROM users WHERE name REGEXP '^trial[0-9]{3}$'") == 300 ]]
+echo "PASS restored database, 300 accounts and upload"

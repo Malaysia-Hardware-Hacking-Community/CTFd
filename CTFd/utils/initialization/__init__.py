@@ -33,7 +33,12 @@ from CTFd.utils.plugins import (
     get_registered_scripts,
     get_registered_stylesheets,
 )
-from CTFd.utils.security.auth import login_user, logout_user, lookup_user_token
+from CTFd.utils.security.auth import (
+    admin_host_allowed,
+    login_user,
+    logout_user,
+    lookup_user_token,
+)
 from CTFd.utils.security.csrf import generate_nonce
 from CTFd.utils.security.email import (
     generate_password_reset_token,
@@ -222,6 +227,14 @@ def init_request_processors(app):
             endpoint, "theme"
         ):
             values["theme"] = ctf_theme()
+
+    @app.before_request
+    def restrict_admin():
+        if not admin_host_allowed():
+            if request.blueprint == "admin" or request.path.startswith("/setup"):
+                abort(404)
+            if is_admin():
+                abort(403)
 
     @app.before_request
     def needs_setup():
