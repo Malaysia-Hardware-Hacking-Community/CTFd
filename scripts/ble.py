@@ -11,11 +11,10 @@ from CTFd.cache import clear_challenges, clear_config, clear_pages, clear_standi
 from CTFd.constants.themes import DEFAULT_THEME
 from CTFd.models import Challenges, Flags, Pages, db
 from CTFd.utils import get_config
-from scripts.ble_brand import NAME, PREVIOUS, rename_event
+from scripts.ble_brand import CATEGORY, NAME, OLD_CATEGORIES, PREVIOUS, rename_event
 from scripts.ble_source import load_source
 
 SOURCE = Path(__file__).resolve().parents[2] / "MHHC-BLE"
-CATEGORY = NAME
 POINTS = {"Easy": 100, "Medium": 250, "Hard": 500}
 TIERS = {
     "Easy": (1, 2, 3, 4, 5, 6, 7, 20),
@@ -37,7 +36,7 @@ COMMANDS = {
     "format": "markdown",
     "link_target": None,
 }
-REVIEWED = "e6f95942becba21697640557768944234e4643e1cc185f72684359d1ebbe2a38"
+REVIEWED = "ae5149b41085a5fb72a8989e7b8f8ec2139566783311ea848549376b52477ef4"
 
 
 def catalog(root=SOURCE):
@@ -110,10 +109,11 @@ def reconcile(records, apply=False):
             raise ValueError("Noncanonical or duplicate catalog name")
         names.add(name.casefold())
     existing = {}
+    categories = {label.casefold() for label in (CATEGORY, *OLD_CATEGORIES)}
     for row in Challenges.query.all():
         key = (row.name or "").strip().casefold()
         category = (row.category or "").strip().casefold()
-        if category in (CATEGORY.casefold(), PREVIOUS.casefold()) or key in names:
+        if category in categories or key in names:
             if key not in names or key in existing:
                 raise ValueError(f"Unexpected or duplicate challenge ID {row.id}")
             existing[key] = row
@@ -133,7 +133,7 @@ def reconcile(records, apply=False):
         if legacy:
             upgrades.append((row, fields))
         for field, expected in fields.items():
-            if apply and field == "category" and row.category == PREVIOUS:
+            if apply and field == "category" and row.category in OLD_CATEGORIES:
                 continue
             if legacy and field in ("value", "description"):
                 continue
@@ -158,7 +158,7 @@ def reconcile(records, apply=False):
         ) != ("static", answer, None):
             raise ValueError(f"Flag {n} has a conflicting answer configuration")
     if missing and not apply:
-        raise ValueError(f"Missing {len(missing)} MHHC-BLE challenges")
+        raise ValueError(f"Missing {len(missing)} BLE challenges")
     page = Pages.query.filter_by(route=COMMANDS["route"]).one_or_none()
     if page is None:
         if not apply:

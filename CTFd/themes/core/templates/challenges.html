@@ -39,7 +39,7 @@
         <template x-for="(category, idx) in getCategories()" :key="idx">
           <div class="pb-4">
             <div class="category-header">
-              <h3 x-text="category === 'MHHC-BLE' ? 'M0DUL0CTF' : category"></h3>
+              <h3 x-text="category"></h3>
               <span class="technical" aria-live="polite">
                 <span x-text="getChallenges(category).filter(c => c.solved_by_me).length"></span> /
                 <span x-text="getChallenges(category).length"></span> solved
@@ -63,7 +63,7 @@
                         <span class="technical task-number" x-show="c.name.includes(' — ')" x-text="c.name.split(' — ')[0]"></span>
                         <span class="task-title" x-text="c.name.includes(' — ') ? c.name.split(' — ').slice(1).join(' — ') : c.name"></span>
                         <span class="challenge-meta">
-                          <span><span x-show="['M0DUL0CTF', 'MHHC-BLE'].includes(category)" x-text="({100:'Easy · ',250:'Medium · ',500:'Hard · '})[c.value] || ''"></span><span x-text="c.value"></span> {% trans %}pts{% endtrans %}</span>
+                          <span><span x-show="category === 'BLE'" x-text="({100:'Easy · ',250:'Medium · ',500:'Hard · '})[c.value] || ''"></span><span x-text="c.value"></span> {% trans %}pts{% endtrans %}</span>
                           <span x-show="c.solved_by_me">✓ {% trans %}Solved{% endtrans %}</span>
                           <span x-show="!c.solved_by_me" aria-hidden="true">↗</span>
                         </span>
