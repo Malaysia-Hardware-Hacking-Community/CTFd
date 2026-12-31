@@ -3,6 +3,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -56,7 +57,9 @@ class TestEventReset(unittest.TestCase):
                 db.engine.dispose()
 
             before = source.read_bytes()
-            folder = export_ranking(source, output)
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", DeprecationWarning)
+                folder = export_ranking(source, output)
             self.assertEqual(folder.parent, output)
             data = json.loads((folder / "leaderboard.json").read_text())
             self.assertEqual(
