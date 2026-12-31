@@ -4,7 +4,9 @@
   <title>{{ title or Configs.ctf_name }}</title>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <link rel="shortcut icon" href="{{ Configs.ctf_small_icon }}" type="image/x-icon">
+  {% set brand = url_for('views.themes_beta', theme='core', path='mhhc/') %}
+  {% set icon = Configs.ctf_small_icon %}
+  <link rel="icon" href="{{ brand ~ 'favicon.svg' if icon == url_for('views.themes', path='img/favicon.ico') else icon }}">
 
   {{ meta | safe }}
 
@@ -12,6 +14,7 @@
     {{ Assets.css("assets/scss/main.scss") }}
   {% endblock %}
 
+  <link rel="stylesheet" href="{{ brand }}theme.css">
   {{ Plugins.styles }}
 
   {{ Assets.js("assets/js/color_mode_switcher.js", type=None) }}
@@ -50,7 +53,8 @@
 {% include "components/snackbar.html" %}
 
 <footer class="footer">
-  <div class="container text-center">
+  <div class="container">
+    <a href="https://myhardwarehacking.org/">Malaysia Hardware Hacking Community <span aria-hidden="true">↗</span></a>
     <a href="https://ctfd.io" class="text-secondary">
       <small class="text-muted">
         {% trans %}Powered by CTFd{% endtrans %}

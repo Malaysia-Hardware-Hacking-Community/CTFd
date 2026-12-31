@@ -155,32 +155,32 @@
             <div 
               class="progress-bar" 
               role="progressbar" 
-              :style="{ width: `${getSolvePercentage()}%`, 'background-color': 'rgb(0, 209, 64)' }" 
+              :style="{ width: `${getSolvePercentage()}%`, 'background-color': 'var(--ink)' }"
             >
             </div>
             <div 
               class="progress-bar" 
               role="progressbar" 
-              :style="{ width: `${getFailPercentage()}%`, 'background-color': 'rgb(207, 38, 0)' }"
+              :style="{ width: `${getFailPercentage()}%`, 'background-color': 'var(--rule)' }"
             >
             </div>
           </div>
           <div class="ps-2 float-start">
             <svg height="16" width="16">
-              <circle cx="8" cy="8" r="5" fill="rgb(0, 209, 64)" />
+              <circle cx="8" cy="8" r="5" fill="var(--ink)" />
             </svg>
             <small x-text="`Solves (${getSolvePercentage()}%)`"></small>
           </div>
           <div class="ps-2 float-start">
             <svg height="16" width="16">
-              <circle cx="8" cy="8" r="5" fill="rgb(207, 38, 0)" />
+              <circle cx="8" cy="8" r="5" fill="var(--rule)" />
             </svg>
             <small x-text="`Fails (${getFailPercentage()}%)`"></small>
           </div>
         </div>
         <div class="col-md-6 d-none d-md-block d-lg-block py-4">
           <div class="progress">
-            <template x-for="category in getCategoryBreakdown()" :key="category.name">
+            <template x-for="category in (solves ? getCategoryBreakdown() : [])" :key="category.name">
               <div 
                 class="progress-bar" 
                 role="progressbar" 
@@ -189,7 +189,7 @@
               </div>
             </template>
           </div>
-          <template x-for="category in getCategoryBreakdown()" :key="category.name">
+          <template x-for="category in (solves ? getCategoryBreakdown() : [])" :key="category.name">
             <div class="ps-2 float-start">
               <svg height="16" width="16">
                 <circle cx="8" cy="8" r="5" :fill="category.color" />

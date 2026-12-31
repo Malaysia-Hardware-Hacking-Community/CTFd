@@ -172,6 +172,7 @@
                       id="challenge-input" class="challenge-input form-control"
                       type="text" name="submission"
                       @keyup.enter="submitChallenge()"
+                      aria-label="{% trans %}Flag{% endtrans %}"
                       placeholder="{% trans %}Flag{% endtrans %}" x-model="submission"
                   >
                 {% endblock %}
@@ -246,14 +247,16 @@
                       <p class="mb-2">{% trans %}Rate this challenge:{% endtrans %}</p>
                       <div class="rating-buttons mb-2" x-init="selectedRating = ratingValue || 0;">
                         <button 
-                          class="btn btn-outline-success me-2" 
+                          class="btn btn-outline-success me-2"
+                          aria-label="{% trans %}Thumbs up{% endtrans %}" :aria-pressed="selectedRating === 1"
                           :class="{ 'active': selectedRating === 1 }"
                           @click="selectedRating = 1"
                         >
                           <i class="fa-solid fa-thumbs-up"></i>
                         </button>
                         <button 
-                          class="btn btn-outline-danger" 
+                          class="btn btn-outline-danger"
+                          aria-label="{% trans %}Thumbs down{% endtrans %}" :aria-pressed="selectedRating === -1"
                           :class="{ 'active': selectedRating === -1 }"
                           @click="selectedRating = -1"
                         >

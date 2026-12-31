@@ -64,5 +64,11 @@
 {% endblock %}
 
 {% block scripts %}
+  <script>
+    window.scoreboardChartOptions ??= {
+      textStyle: { fontFamily: "Archivo, sans-serif" },
+      xAxis: [{ splitNumber: 3, axisLabel: { hideOverlap: true } }],
+    };
+  </script>
   {{ Assets.js("assets/js/scoreboard.js") }}
 {% endblock %}

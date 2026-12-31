@@ -7,6 +7,7 @@ from flask import url_for
 from freezegun import freeze_time
 
 from CTFd.cache import clear_pages
+from CTFd.models import Pages
 from CTFd.utils import set_config
 from CTFd.utils.config.pages import get_pages
 from CTFd.utils.encoding import hexencode
@@ -28,6 +29,16 @@ def test_index():
         with app.test_client() as client:
             r = client.get("/")
             assert r.status_code == 200
+            assert b"MHHC-BLE" in r.data
+            assert b"ble-commands" not in r.data
+
+            page = Pages.query.filter_by(route="index").one()
+            page.content += "<p>Custom event details</p>"
+            app.db.session.commit()
+            clear_pages()
+            r = client.get("/")
+            assert b"Custom event details" in r.data
+            assert b"ble-hero" not in r.data
     destroy_ctfd(app)
 
 
