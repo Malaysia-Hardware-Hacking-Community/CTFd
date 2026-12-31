@@ -23,13 +23,14 @@ from tests.helpers import (
 
 
 def test_index():
-    """Does the index page return a 200 by default"""
+    """Keep the branded starter page across restarts, until an organizer edits it."""
     app = create_ctfd()
+    app.config["RUN_ID"] = "1234abcd"
     with app.app_context():
         with app.test_client() as client:
             r = client.get("/")
             assert r.status_code == 200
-            assert b"MHHC-BLE" in r.data
+            assert b"ble-hero" in r.data
             assert b"ble-commands" not in r.data
 
             page = Pages.query.filter_by(route="index").one()
