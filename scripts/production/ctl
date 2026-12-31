@@ -9,10 +9,10 @@ redis=m0dul0-redis
 mysql_image=docker.io/library/mariadb:10.11
 redis_image=docker.io/library/redis:7.4-alpine
 fail() { echo "FAIL $*" >&2; exit 1; }
-[[ $# == 1 ]] || fail 'usage: scripts/production/ctl stage|init|check|backup|verify|setup|setup-preview|test-web|private|offline'
+[[ $# == 1 ]] || fail 'usage: scripts/production/ctl stage|init|check|backup|verify|setup|setup-preview|test-web|test-event|private|offline'
 if [[ $0 == "$state/bin/ctl" ]]; then
     case $1 in
-        serve|stop|backup|web) ;;
+        serve|stop|backup|web|claimed) ;;
         *) fail 'use ~/projects/CTFd/scripts/production/ctl for operator commands' ;;
     esac
 else
@@ -193,6 +193,12 @@ check_routes() {
 }
 test_web() {
     local proxy=$state/proxy/bin/ctfd-proxy
+    local -a extra=()
+    if [[ $1 == test-event ]]; then
+        local players=$HOME/.local/state/ctfd-event/proxy/bin/ctfd-proxy
+        [[ -x $players ]] || fail 'install the player proxy first'
+        extra=(-v "$(realpath "$players"):/opt/player-proxy:ro")
+    fi
     [[ -x $proxy ]] || fail 'install the private proxy first'
     host=$(sed -n 's/^CTFD_ADMIN_HOST=//p' "$work/restore.env")
     podman run -d --rm "${base[@]}" --network="container:$scratch" --cidfile "$work/cache.id" \
@@ -200,11 +206,14 @@ test_web() {
         redis-server --bind 127.0.0.1 --save '' --appendonly no >/dev/null
     echo 'REDIS_URL=redis://127.0.0.1:6379/0' >> "$work/restore.env"
     start_web "$scratch" "$work/restore.env" "$work/http" --tmpfs /var/uploads:rw,mode=1777 \
-        -v "$(realpath "$proxy"):/opt/private-proxy:ro" -e "CTFD_HOST=$host"
+        "${extra[@]}" -v "$(realpath "$proxy"):/opt/private-proxy:ro" -e "CTFD_HOST=$host"
     local id
     id=$(cat "$web_id")
     podman exec -d "$id" /opt/private-proxy private /run/site/web.sock >/dev/null
-    podman exec -i "$id" python - < scripts/production/web_probe.py >"$work/web-test.log" 2>&1 || {
+    if [[ $1 == test-event ]]; then
+        podman exec -d "$id" /opt/player-proxy players /run/site/web.sock >/dev/null
+    fi
+    podman exec -i "$id" python - "$1" < scripts/production/web_probe.py >"$work/web-test.log" 2>&1 || {
         grep -E '^(FAIL|  File )' "$work/web-test.log" | tail -5 >&2 || :
         fail 'private proxy smoke test'
     }
@@ -343,7 +352,8 @@ case $1 in
         systemd-notify --ready
         while sleep 15; do claimed; check_routes; done
         ;;
-    test-web) identity; verify; test_web ;;
+    claimed) claimed ;;
+    test-web|test-event) identity; verify; test_web "$1" ;;
     stage) prepare ;;
     init) initialize ;;
     check) check; echo "PASS isolated event database ($status), uploads and Redis" ;;

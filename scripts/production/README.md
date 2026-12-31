@@ -32,6 +32,12 @@ To stop private access while keeping backups running, run `scripts/production/ct
 
 To rehearse without claiming production or starting Tailscale, run `scripts/production/ctl test-web`. It verifies the latest snapshot and runs Gunicorn, Redis and the compiled private proxy in a disposable network namespace. It checks login, private admin access, the command guide, the catalog and access denials. It cannot confirm connectivity from an enrolled laptop.
 
+## Player access for a scheduled event
+
+The VM uses `scripts/ctfd-event.sh` from the reviewed omen-dotfiles checkout. See that checkout’s `docs/ctfd.md` for the dedicated Cloudflare tunnel, restricted outbound connection and activation steps. The player origin is `http://127.0.0.1:8010`. Keep port 8008 private. Install the event files first, then run `scripts/production/ctl test-event` here to exercise both proxies on an isolated restore. No Cloudflare credentials are needed for this rehearsal.
+
+The default date is blank. The disabled schedule opens nothing. Once configured and armed for a specific day, public access runs from 09:00 to 17:00 Malaysia time. For early shutdown, run `scripts/ctfd-event.sh --disable` in the omen-dotfiles checkout before stopping any web services. An armed timer can restart the production web service during the window.
+
 ## Run the SQLite preview instead
 
 ```sh
@@ -58,7 +64,7 @@ To stop storage and its timer, run `systemctl --user stop m0dul0-data.service`. 
 
 ## Close production without losing the event
 
-After stopping web traffic, run these commands on the VM. They preserve the accounts, scores and challenges for the next start.
+After disabling the event timer and stopping web traffic, run these commands on the VM. They preserve the accounts, scores and challenges for the next start.
 
 ```sh
 cd ~/projects/CTFd

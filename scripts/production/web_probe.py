@@ -3,6 +3,7 @@
 import os
 import re
 import secrets
+import sys
 
 import requests
 from sqlalchemy.engine.url import make_url
@@ -30,10 +31,10 @@ staff = os.environ["CTFD_HOST"]
 client.headers.update(Host=staff)
 
 
-def request(path, expected, **kwargs):
+def request(path, expected, port=8008, **kwargs):
     result = client.request(
         "POST" if "data" in kwargs else "GET",
-        "http://127.0.0.1:8008" + path,
+        f"http://127.0.0.1:{port}" + path,
         allow_redirects=False,
         timeout=10,
         **kwargs,
@@ -56,3 +57,29 @@ request("/admin/config", 200)
 request("/ble-commands", 200)
 if len(request("/api/v1/challenges", 200).json()["data"]) != 20:
     raise SystemExit("FAIL unexpected catalog")
+
+if sys.argv[1] == "test-event":
+    client.cookies.clear()
+    client.headers.update(
+        {
+            "Host": "ctf.myhardwarehacking.org",
+            "CF-Connecting-IP": "192.0.2.18",
+            "X-Forwarded-Host": staff,
+        }
+    )
+    request("/", 421, 8010, headers={"Host": staff})
+    for path, status in (
+        ("/", 200),
+        ("/admin", 404),
+        ("/admin/config", 404),
+        ("/setup", 404),
+        ("/ble-commands", 302),
+    ):
+        result = request(path, status, 8010)
+        if staff in result.text or staff in str(result.headers):
+            raise SystemExit("FAIL private hostname leaked")
+    login = request("/login", 200, 8010)
+    nonce = re.search(r'name="nonce"[^>]*value="([^"]+)"', login.text)[1]
+    request(
+        "/login", 403, 8010, data={"name": name, "password": password, "nonce": nonce}
+    )
