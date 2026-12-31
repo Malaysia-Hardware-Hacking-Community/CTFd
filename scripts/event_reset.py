@@ -31,16 +31,17 @@ def rankings(source):
     # Use a fresh cache and an in-memory copy. Never initialize or upgrade the site.
     app = Flask(__name__)
     app.config.update(
-        CACHE_TYPE="simple",
+        CACHE_TYPE="SimpleCache",
         SQLALCHEMY_DATABASE_URI="sqlite://",
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
     )
     db.init_app(app)
     cache.init_app(app)
     with app.app_context():
+        snapshot = db.session.connection().connection.dbapi_connection
         with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True) as original:
-            original.backup(db.session.connection().connection.dbapi_connection)
-        if db.session.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            original.backup(snapshot)
+        if snapshot.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise RuntimeError("Database integrity check failed")
         mode = get_config("user_mode")
         if mode not in ("users", "teams") or not get_config("setup"):
