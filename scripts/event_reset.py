@@ -190,14 +190,27 @@ def reset(erase=False):
     return archive
 
 
-if __name__ == "__main__":
+def parse_args():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "--erase",
         action="store_true",
         help="stop ingress, archive final ranks, remove container and database",
     )
+    parser.add_argument(
+        "--preview", action="store_true", help="explicitly select the SQLite preview"
+    )
     args = parser.parse_args()
+    if (Path.home() / ".local/state/m0dul0ctf").exists() and not args.preview:
+        parser.error(
+            "Production storage exists. Use scripts/production/ctl backup for MariaDB "
+            "or add --preview to select the SQLite site."
+        )
+    return args
+
+
+if __name__ == "__main__":
+    args = parse_args()
     with Path(__file__).open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         reset(args.erase)

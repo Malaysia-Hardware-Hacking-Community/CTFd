@@ -1,0 +1,281 @@
+#!/usr/bin/env bash
+# Offline event storage. No route to the preview, host network or public ingress.
+set -euo pipefail
+umask 077
+state=$HOME/.local/state/m0dul0ctf
+backups=$state/backups
+db=m0dul0-db
+redis=m0dul0-redis
+mysql_image=docker.io/library/mariadb:10.11
+redis_image=docker.io/library/redis:7.4-alpine
+fail() { echo "FAIL $*" >&2; exit 1; }
+[[ $# == 1 ]] || fail 'usage: scripts/production/ctl stage|init|check|backup|verify|setup|setup-preview|serve|stop'
+if [[ $0 == "$state/bin/ctl" ]]; then
+    case $1 in
+        serve|stop|backup) ;;
+        *) fail 'use ~/projects/CTFd/scripts/production/ctl for operator commands' ;;
+    esac
+else
+    cd "$(dirname "$0")/../.."
+    case $1 in
+        serve|stop) fail 'use systemctl --user start or stop m0dul0-data.service' ;;
+    esac
+fi
+[[ $(podman info --format '{{.Host.Security.Rootless}}') == true ]] || fail 'rootless Podman required'
+[[ $(realpath -m "$state") == "$state" ]] || fail 'unexpected state symlink'
+work=$(mktemp -d "${XDG_RUNTIME_DIR:?}/m0dul0.XXXXXXXX")
+staging=
+scratch=m0dul0-${work##*.}
+remove_scratch() {
+    if [[ -s $work/id ]]; then
+        podman rm --force --time 3 --volumes --ignore "$(cat "$work/id")" >/dev/null
+        rm -f -- "$work/id"
+    fi
+}
+cleanup() {
+    remove_scratch
+    if [[ -n ${staging:-} && $staging == "$backups"/.pending-* ]]; then rm -rf -- "$staging"; fi
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+base=(--pull=never --log-driver=none)
+database=(--network=none -e MARIADB_RANDOM_ROOT_PASSWORD=1 -e MARIADB_USER=ctfd)
+options=(--bind-address=127.0.0.1 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci)
+password=--secret=m0dul0-password,type=env,target=MARIADB_PASSWORD
+
+ready() {
+    for _ in {1..45}; do
+        if podman exec "$1" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1; then return; fi
+        sleep 1
+    done
+    fail 'MariaDB did not become ready'
+}
+sql() {
+    podman exec -i "$1" sh -ec '
+      export MYSQL_PWD=$MARIADB_PASSWORD
+      exec mariadb --batch --skip-column-names --user=ctfd "$MARIADB_DATABASE"
+    '
+}
+dump() {
+    podman exec "$1" sh -ec '
+      export MYSQL_PWD=$MARIADB_PASSWORD
+      exec mariadb-dump --user=ctfd --single-transaction --quick --skip-comments --order-by-primary --no-tablespaces --skip-add-drop-table "$MARIADB_DATABASE"
+    '
+}
+identity() {
+    [[ $(stat -c '%a:%u' "$state") == "700:$UID" && ! -L $backups ]] || fail 'invalid state'
+    for name in "$db" "$redis"; do
+        [[ $(podman inspect --type container --format '{{.Id}}' "$name") == "$(cat "$state/$name.id")" ]] || fail "unexpected $name"
+    done
+}
+check() {
+    identity
+    [[ $(podman inspect -f '{{.HostConfig.NetworkMode}}' "$db") == none ]] || fail 'unexpected network'
+    [[ $(podman inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/mysql"}}{{.Name}}{{end}}{{end}}' "$db") == m0dul0-mariadb ]] || fail 'unexpected data volume'
+    [[ $(podman inspect -f '{{.HostConfig.NetworkMode}}' "$redis") == "container:$(cat "$state/$db.id")" ]] || fail 'unexpected Redis network'
+    podman volume exists m0dul0-uploads || fail 'missing uploads volume'
+    podman exec "$redis" redis-cli ping | grep -qx PONG || fail 'Redis unavailable'
+    status=$(sql "$db" <<'SQL'
+SELECT CASE
+ WHEN value='0' AND NOT EXISTS(SELECT 1 FROM users) THEN 'unclaimed'
+ WHEN lower(value) IN ('true','1') AND EXISTS(SELECT 1 FROM users WHERE type='admin' AND banned=0) THEN 'claimed'
+ END FROM config WHERE `key`='setup'
+ AND (SELECT COUNT(*) FROM challenges WHERE category='BLE')=20
+ AND (SELECT SUM(value) FROM challenges)=4800
+ AND (SELECT COUNT(*) FROM flags)=20
+ AND EXISTS(SELECT 1 FROM pages WHERE route='ble-commands' AND auth_required=1);
+SQL
+)
+    [[ $status == claimed || $status == unclaimed ]] || fail 'inconsistent or incomplete event'
+}
+backup() {
+    check
+    exec 8>"$state/backup.lock"
+    flock -n 8 || fail 'backup already running'
+    local snapshot
+    staging=$(mktemp -d "$backups/.pending-XXXXXXXX")
+    snapshot=$(date -u +%Y%m%dT%H%M%S%NZ)
+    dump "$db" > "$staging/database.sql"
+    podman run --rm "${base[@]}" --network=none --volume m0dul0-uploads:/var/uploads:ro \
+        --entrypoint tar "$(cat "$state/image")" -C /var/uploads -cf - . > "$staging/uploads.tar"
+    (cd "$staging" && tar -tf uploads.tar >/dev/null && sha256sum database.sql uploads.tar > SHA256SUMS)
+    sync -f "$staging"
+    mv -T "$staging" "$backups/$snapshot"
+    sync -f "$backups"
+    echo "PASS backup $snapshot"
+    # Keep a week of automatic snapshots. Never prune custom or incomplete directories.
+    find "$backups" -mindepth 1 -maxdepth 1 -type d -mtime +7 -print0 |
+    while IFS= read -r -d '' old; do
+        if [[ ${old##*/} =~ ^20[0-9]{6}T[0-9]{15}Z$ && -f $old/SHA256SUMS ]]; then
+            rm -f -- "$old/database.sql" "$old/uploads.tar" "$old/SHA256SUMS"
+            rmdir -- "$old"
+        fi
+    done
+}
+verify() {
+    local latest
+    latest=$(find "$backups" -mindepth 2 -maxdepth 2 -path "$backups/20*/SHA256SUMS" | sort | tail -1)
+    [[ -n $latest ]] || fail 'no complete snapshots'
+    local dir=${latest%/*}
+    (cd "$dir" && sha256sum database.sql uploads.tar | cmp - SHA256SUMS)
+    podman run -d "${base[@]}" "${database[@]}" --tmpfs /var/lib/mysql:rw,size=768m \
+        --name "$scratch" --cidfile "$work/id" -e MARIADB_DATABASE=recovered \
+        "$password" "$(cat "$state/mysql-image")" "${options[@]}" >/dev/null
+    ready "$scratch"
+    sql "$scratch" < "$dir/database.sql"
+    dump "$scratch" | cmp - "$dir/database.sql"
+    install -m 444 scripts/production/{claim,probe}.py "$work/"
+    sed -e 's@/ctfd_event$@/recovered@' -e '/^REDIS_URL=/d' "$state/app.env" > "$work/restore.env"
+    podman run --rm -i "${base[@]}" --network="container:$scratch" --env-file "$work/restore.env" \
+        --tmpfs /tmp:rw,mode=1777 \
+        -v "$work/claim.py:/opt/CTFd/claim.py:ro" -v "$work/probe.py:/opt/CTFd/probe.py:ro" \
+        --entrypoint sh "$(cat "$state/image")" -ec '
+          mkdir /tmp/restored
+          export UPLOAD_FOLDER=/tmp/restored
+          cat > /tmp/uploads.tar
+          tar -xf /tmp/uploads.tar -C /tmp/restored
+          tar --compare -f /tmp/uploads.tar -C /tmp/restored
+          exec python probe.py
+        ' < "$dir/uploads.tar" >"$work/probe.log" 2>&1 || {
+        grep -E '^(Unexpected public|Private admin|Missing organizer|Requires isolated|  File )' "$work/probe.log" | tail -5 >&2 || :
+        fail 'restored application unavailable'
+    }
+    echo "PASS isolated restore and app access ${dir##*/}"
+}
+
+prepare() {
+    [[ $(podman inspect --type container -f '{{.State.Status}}' mhhc-ctfd) == exited ]] || fail 'stop the preview first'
+    git diff --exit-code --quiet HEAD -- CTFd || fail 'commit CTFd changes before building'
+    local image
+    image=localhost/m0dul0ctf:$(git rev-parse --short=12 HEAD)
+    mkdir "$work/build"
+    git archive HEAD CTFd | tar -xf - -C "$work/build"
+    cat > "$work/Containerfile" <<'BUILD'
+FROM localhost/mhhc-ctfd:ff353e29
+COPY --chown=1001:1001 CTFd/ /opt/CTFd/CTFd/
+BUILD
+    podman build --network=none --pull=never --quiet --layers=false -t "$image" -f "$work/Containerfile" "$work/build" >/dev/null
+    podman image inspect "$image" --format '{{.Id}}' > "$work/image"
+    podman image inspect "$mysql_image" --format '{{.Id}}' > "$work/mysql-image"
+    python3 scripts/production/seed.py "$work/seed.db"
+    python3 - "$work" <<'PY'
+from pathlib import Path
+import secrets, sys
+p = Path(sys.argv[1])
+pw = secrets.token_hex(32)
+(p/'trial-db').write_text(f'MARIADB_PASSWORD={pw}\n')
+(p/'trial-app').write_text(f'DATABASE_URL=mysql+pymysql://ctfd:{pw}@127.0.0.1/ctfd_trial\nSECRET_KEY={secrets.token_hex(48)}\n')
+PY
+    podman run -d "${base[@]}" "${database[@]}" --name "$scratch" --cidfile "$work/id" \
+        --tmpfs /var/lib/mysql:rw,size=768m -e MARIADB_DATABASE=ctfd_trial --env-file "$work/trial-db" \
+        "$(cat "$work/mysql-image")" "${options[@]}" >/dev/null
+    ready "$scratch"
+    install -m 444 scripts/phase2/migrate.py scripts/ble_brand.py "$work/"
+    # The native importer may drop its target. Only a disposable database sees it.
+    podman run --rm -i "${base[@]}" --network="container:$scratch" \
+        --env-file "$work/trial-app" --tmpfs /tmp:rw,mode=1777 -e UPDATE_CHECK=false \
+        -e LOG_FOLDER=/tmp/logs -e UPLOAD_FOLDER=/tmp/uploads \
+        -v "$work/migrate.py:/opt/CTFd/migrate.py:ro" \
+        -v "$work/ble_brand.py:/opt/CTFd/ble_brand.py:ro" \
+        --entrypoint python "$(cat "$work/image")" migrate.py < "$work/seed.db" \
+        >"$work/migration.log" 2>&1 || fail 'isolated migration refused'
+    dump "$scratch" > "$work/seed.sql"
+    remove_scratch
+    echo 'PASS clean seed migrated and compared in isolation'
+}
+
+initialize() {
+    [[ ! -e $state ]] || fail 'existing state, refusing reinitialization'
+    for container in "$db" "$redis"; do
+        if podman container exists "$container"; then fail "existing $container"; fi
+    done
+    for volume in m0dul0-mariadb m0dul0-uploads; do
+        if podman volume exists "$volume"; then fail "existing $volume"; fi
+    done
+    [[ -f $HOME/.local/state/ctfd/proxy.env ]] || fail 'private proxy not configured'
+    if podman secret exists m0dul0-password; then fail 'existing database secret'; fi
+    podman image exists "$redis_image" || fail 'missing Redis image'
+    prepare
+    mkdir -m 700 "$state" "$backups"
+    trap 'echo "Initialization incomplete. Preserve private state and volumes for recovery. See scripts/production/README.md." >&2' ERR
+    cp "$work/image" "$work/mysql-image" "$state/"
+    python3 - "$state" <<'PY'
+from pathlib import Path
+import re, secrets, sys
+state = Path(sys.argv[1])
+host = (Path.home()/'.local/state/ctfd/proxy.env').read_text().strip().removeprefix('CTFD_HOST=')
+if not re.fullmatch(r'[a-z0-9.-]+\.ts\.net',host):
+    sys.exit('missing private hostname')
+pw = secrets.token_hex(32)
+(state/'password').write_text(pw)
+(state/'app.env').write_text(
+    f'DATABASE_URL=mysql+pymysql://ctfd:{pw}@127.0.0.1/ctfd_event\n'
+    f'SECRET_KEY={secrets.token_hex(48)}\nREDIS_URL=redis://127.0.0.1:6379/0\n'
+    f'CTFD_ADMIN_HOST={host}\nTRUSTED_HOSTS={host},ctf.myhardwarehacking.org\n'
+    'REVERSE_PROXY=1,1,0,0,0\nUPLOAD_FOLDER=/var/uploads\nLOG_FOLDER=/tmp/logs\n'
+    'UPDATE_CHECK=false\nWORKERS=3\n')
+PY
+    podman secret create m0dul0-password "$state/password" >/dev/null
+    podman volume create m0dul0-mariadb >/dev/null
+    podman volume create m0dul0-uploads >/dev/null
+    podman create "${base[@]}" "${database[@]}" "$password" --name "$db" \
+        -e MARIADB_DATABASE=ctfd_event -v m0dul0-mariadb:/var/lib/mysql \
+        "$(cat "$state/mysql-image")" "${options[@]}" > "$state/$db.id"
+    podman start "$db" >/dev/null
+    ready "$db"
+    tables=$(sql "$db" <<< 'SHOW TABLES')
+    [[ -z $tables ]] || fail 'populated database'
+    sql "$db" < "$work/seed.sql"
+    dump "$db" | cmp - "$work/seed.sql"
+    podman create "${base[@]}" --network="container:$db" --name "$redis" --tmpfs /data \
+        "$redis_image" redis-server --bind 127.0.0.1 --save '' --appendonly no > "$state/$redis.id"
+    podman start "$redis" >/dev/null
+    backup
+    verify
+    touch "$state/ready"
+    trap - ERR
+    echo 'PASS permanent storage initialized'
+}
+
+case $1 in
+    stage) prepare ;;
+    init) initialize ;;
+    check) check; echo "PASS isolated event database ($status), uploads and Redis" ;;
+    setup|setup-preview)
+        [[ -t 0 && -t 1 ]] || fail 'use a private interactive VM terminal'
+        install -m 444 scripts/production/claim.py "$work/"
+        if [[ $1 == setup ]]; then
+            check
+            [[ $status == unclaimed ]] || fail 'already configured'
+            target=(--network="container:$db" --env-file "$state/app.env" -v m0dul0-uploads:/var/uploads)
+        else
+            preview=$PWD/.data/mhhc-preview
+            [[ $(podman inspect -f '{{.State.Status}} {{range .Mounts}}{{.Source}}{{end}}' mhhc-ctfd) == "exited $preview" ]] || fail 'stop the expected preview first'
+            [[ -f $preview/ctfd.db && ! -L $preview/ctfd.db && $(realpath "$preview") == "$preview" ]] || fail 'missing preview'
+            target=(--network=none --user 0:0 -v "$preview:/data" -e DATABASE_URL=sqlite:////data/ctfd.db
+                -e UPDATE_CHECK=false -e LOG_FOLDER=/tmp/logs -e UPLOAD_FOLDER=/tmp/uploads)
+        fi
+        podman run --rm -it "${base[@]}" "${target[@]}" --tmpfs /tmp:rw,mode=1777 \
+            -v "$work/claim.py:/opt/CTFd/claim.py:ro" --entrypoint python "$(cat "$state/image")" claim.py
+        if [[ $1 == setup ]]; then backup; fi
+        ;;
+    backup) backup ;;
+    verify) identity; verify ;;
+    serve)
+        identity
+        [[ -f $state/ready ]] || fail 'initialization incomplete'
+        podman start "$db" >/dev/null
+        ready "$db"
+        podman start "$redis" >/dev/null
+        while true; do
+            if ! (check); then sleep 5; check; fi
+            sleep 30
+        done
+        ;;
+    stop)
+        identity
+        podman stop --time 30 "$redis" "$db" >/dev/null
+        ;;
+    *) fail 'unknown action' ;;
+esac

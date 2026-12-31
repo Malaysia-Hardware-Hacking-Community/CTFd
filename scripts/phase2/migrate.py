@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from ble_brand import rename_event
+from sqlalchemy import text
 from sqlalchemy.engine.url import make_url
 
 from CTFd import create_app
@@ -37,7 +38,7 @@ def compare(db, source):
                 "`" + col[0].replace("`", "``") + "`" for col in result.description
             )
             migrated = db.execute(
-                f"SELECT {columns} FROM `{table}` ORDER BY id"  # noqa: S608
+                text(f"SELECT {columns} FROM `{table}` ORDER BY id")  # noqa: S608
             ).fetchall()
             rows = result.fetchall()
             if len(rows) != len(migrated):
@@ -52,7 +53,7 @@ def compare(db, source):
                         a = datetime.datetime.fromisoformat(a)
                     if a != b:
                         raise RuntimeError(f"Mismatch in {table}.{field[0]}")
-        config = dict(db.execute("SELECT `key`,value FROM config").fetchall())
+        config = dict(db.execute(text("SELECT `key`,value FROM config")).fetchall())
         for key, value in old.execute("SELECT key,value FROM config"):
             if config.get(key) != value:
                 raise RuntimeError(f"Mismatch in config key {key}")
@@ -78,7 +79,7 @@ def run(directory):
     app = create_app()
     with app.app_context():
         db = app.db.session
-        if db.execute("SELECT count(*) FROM users").scalar():
+        if db.execute(text("SELECT count(*) FROM users")).scalar():
             sys.exit("Refusing to modify a populated target")
         db.close()
         with archive.open("rb") as backup:

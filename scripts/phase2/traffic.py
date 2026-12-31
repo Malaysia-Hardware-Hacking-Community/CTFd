@@ -12,6 +12,8 @@ import requests
 
 ORIGIN = "http://127.0.0.1:8000"
 PLAYERS = 300
+ATTEMPT = "/api/v1/challenges/attempt"
+EXPECTED = {(f"trial{i:03}", 100) for i in range(PLAYERS)}
 
 
 def check(response, status):
@@ -43,17 +45,51 @@ def register(number):
     return session
 
 
-def read(item):
-    session, path, ready = item
+def gift_attempt(session):
+    # Obtain only the gift visible to players. Challenge IDs vary across imports.
+    catalog = session.get(ORIGIN + "/api/v1/challenges", timeout=15)
+    check(catalog, 200)
+    (gift,) = (
+        row for row in catalog.json()["data"] if row["name"].startswith("Flag 1 — ")
+    )
+    detail = session.get(ORIGIN + f"/api/v1/challenges/{gift['id']}", timeout=15)
+    check(detail, 200)
+    match = re.search(r"gift flag `([^`]+)`", detail.json()["data"]["description"])
+    if not match or gift["value"] != 100:
+        raise RuntimeError("Missing 100-point gift")
+    return {"challenge_id": gift["id"], "submission": f"M0DUL0CTF{{{match[1]}}}"}
+
+
+def exercise(item):
+    session, path, ready, payload = item
     ready.wait()
     start = time.monotonic()
-    response = session.get(ORIGIN + path, allow_redirects=False, timeout=30)
+    response = session.request(
+        "POST" if path == ATTEMPT else "GET",
+        ORIGIN + path,
+        json=payload,
+        allow_redirects=False,
+        timeout=60,
+    )
     duration = time.monotonic() - start
     check(response, 200)
     if path == "/api/v1/challenges" and len(response.json()["data"]) != 20:
         raise RuntimeError("Wrong catalog size")
-    if path == "/ble-commands" and "M0DUL0CTF commands" not in response.text:
-        raise RuntimeError("Missing player guide")
+    if path == "/ble-commands":
+        if "M0DUL0CTF commands" not in response.text:
+            raise RuntimeError("Missing player guide")
+        session.headers["CSRF-Token"] = re.search(
+            r"'csrfNonce': \"([0-9a-f]+)\"", response.text
+        )[1]
+    if path == ATTEMPT:
+        result = response.json()
+        if not result["success"] or result["data"]["status"] != "correct":
+            raise RuntimeError("Gift submission rejected")
+    if path == "/api/v1/scoreboard":
+        result = response.json()
+        scores = {(r["name"], r["score"]) for r in result["data"]}
+        if not result["success"] or not EXPECTED <= scores:
+            raise RuntimeError("Missing or incorrect trial scores")
     return duration
 
 
@@ -100,11 +136,13 @@ def run():
             sessions.extend(pool.map(register, range(first, first + 10)))
             if len(sessions) % 50 == 0:
                 print(f"Registered {len(sessions)} players", flush=True)
-    for path in ("/api/v1/challenges", "/ble-commands", "/api/v1/scoreboard"):
-        print(f"Starting {PLAYERS} simultaneous reads of {path}", flush=True)
+    for path in ("/api/v1/challenges", "/ble-commands", ATTEMPT, "/api/v1/scoreboard"):
+        payload = gift_attempt(sessions[0]) if path == ATTEMPT else None
+        print(f"Starting {PLAYERS} simultaneous requests to {path}", flush=True)
         with ThreadPoolExecutor(max_workers=PLAYERS) as pool:
             ready = Barrier(PLAYERS, timeout=15)
-            timings = list(pool.map(read, ((s, path, ready) for s in sessions)))
+            batch = ((s, path, ready, payload) for s in sessions)
+            timings = list(pool.map(exercise, batch))
         p95 = statistics.quantiles(timings, n=100)[94]
         print(
             f"{path} success={len(timings)} p95={p95:.2f}s max={max(timings):.2f}s",

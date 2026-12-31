@@ -1,6 +1,7 @@
 import csv
 import json
 import sqlite3
+import sys
 import tempfile
 import unittest
 import warnings
@@ -117,3 +118,15 @@ def test_future_event_keeps_site_running(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="future"):
         event_reset.reset(erase=True)
     stop.assert_not_called()
+
+
+def test_production_requires_explicit_preview(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["event-reset", "--erase"])
+    assert event_reset.parse_args().erase
+    (tmp_path / ".local/state/m0dul0ctf").mkdir(parents=True)
+    with pytest.raises(SystemExit) as error:
+        event_reset.parse_args()
+    assert error.value.code == 2
+    monkeypatch.setattr(sys, "argv", ["event-reset", "--preview", "--erase"])
+    assert event_reset.parse_args().erase
