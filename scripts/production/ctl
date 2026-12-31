@@ -197,7 +197,9 @@ test_web() {
     if [[ $1 == test-event ]]; then
         local players=$HOME/.local/state/ctfd-event/proxy/bin/ctfd-proxy
         [[ -x $players ]] || fail 'install the player proxy first'
-        extra=(-v "$(realpath "$players"):/opt/player-proxy:ro")
+        mkdir -m 755 "$work/launch"
+        install -m 444 "$HOME/.local/state/ctfd-event/launch/"* "$work/launch/"
+        extra=(-v "$(realpath "$players"):/opt/player-proxy:ro" -v "$work/launch:/opt/launch:ro")
     fi
     [[ -x $proxy ]] || fail 'install the private proxy first'
     host=$(sed -n 's/^CTFD_ADMIN_HOST=//p' "$work/restore.env")
@@ -210,14 +212,12 @@ test_web() {
     local id
     id=$(cat "$web_id")
     podman exec -d "$id" /opt/private-proxy private /run/site/web.sock >/dev/null
-    if [[ $1 == test-event ]]; then
-        podman exec -d "$id" /opt/player-proxy players /run/site/web.sock >/dev/null
-    fi
     podman exec -i "$id" python - "$1" < scripts/production/web_probe.py >"$work/web-test.log" 2>&1 || {
         grep -E '^(FAIL|  File )' "$work/web-test.log" | tail -5 >&2 || :
         fail 'private proxy smoke test'
     }
     echo 'PASS isolated private login, player isolation and setup denial'
+    if [[ $1 == test-event ]]; then echo 'PASS countdown, registration opening and admin login denial'; fi
 }
 
 prepare() {

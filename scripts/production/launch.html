@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="gaming">
+  <title>M0DUL0CTF · Registration countdown</title>
+  <link rel="icon" href="/launch/favicon.svg">
+  <link rel="preload" as="font" href="/launch/michroma.woff2" crossorigin>
+  <link rel="preload" as="font" href="/launch/martian-mono.woff2" crossorigin>
+  <link rel="stylesheet" href="/launch/identity.css">
+  <style>
+    * { box-sizing:border-box }
+    body { margin:0; color:#f6f6f6; background:#101010; font:500 1rem Archivo, sans-serif }
+    .ble-hero { min-height:100svh; display:grid; grid-template-rows:auto 1fr auto; padding:0 5vw; overflow:hidden }
+    .ble-hero::before { background-size:cover; opacity:.8 }
+    .light .ble-hero { background:#f5f5f5; color:#111 }
+    .light :is(.ble-hero::before,img) { filter:invert(1) }
+    .light .ble-hero::before { opacity:.65 }
+    .mono,button { font:500 clamp(.65rem,.93vw,.86rem)/1.55 "Martian Mono",monospace; letter-spacing:.05em; text-transform:uppercase }
+    header,footer,.brand,.tools,.label { display:flex; align-items:center }
+    header,footer { justify-content:space-between; padding-block:clamp(18px,3.2vh,44px); gap:14px }
+    header { border-bottom:1px solid #888 }
+    .brand,.label { gap:1em }
+    .brand img { width:3.5em; height:2.6em; object-fit:contain }
+    .tools { gap:clamp(12px,2vw,36px) }
+    button { background:none; border:none; color:inherit; padding:10px 0; cursor:pointer; text-transform:none; letter-spacing:0 }
+    button:hover { text-decoration:underline; text-underline-offset:.4em }
+    button:focus-visible { outline:2px dashed currentColor; outline-offset:4px }
+    main { display:grid; grid-template-columns: 2.1fr 1fr; align-items:center; gap:5vw; padding:6vh 0 }
+    h1 { font:400 7.1vw/1.15 Michroma,sans-serif; letter-spacing:-.052em; margin:0 }
+    .subtitle { margin:.7em 0 0; font-size:clamp(18px,2.15vw,42px); letter-spacing:-.035em; font-weight:600 }
+    .emblem { width:100%; max-width:440px; justify-self:center }
+    .label { margin:clamp(40px,8vh,120px) 0 1.3em }
+    .label svg { width:2.2em }
+    .label::after { content:""; height:1px; background:#888; flex:1 }
+    .clock { display:flex; justify-content:space-between; align-items:start; gap:4px }
+    .unit { text-align:center; min-width:0 }
+    .unit span { display:block; margin-top:.9em }
+    b,.sep { font:600 7.1vw/1 "Martian Mono",monospace; letter-spacing:-.085em }
+    .sep { font-weight:300; opacity:.55 }
+    footer { border-top:1px solid #888 }
+    footer div { display:grid; gap:6px }
+    footer div:last-child { text-align:right }
+    strong { font-size:clamp(18px,1.65vw,32px); letter-spacing:-.025em }
+    @keyframes signal { 0%,100% {opacity:.3} 45% {opacity:1} }
+    @media(prefers-reduced-motion:no-preference) {
+      [data-enter] { animation:arrive .55s ease-out backwards }
+      .emblem { animation-delay:.16s }
+      .label path { animation:signal 2s ease-in-out infinite }
+      .label path:nth-child(3) { animation-delay:.25s }
+      .label path:nth-child(4) { animation-delay:.5s }
+    }
+    .motion-paused .label path { animation-play-state:paused }
+    @media(max-width:760px), (max-width:900px) and (orientation:portrait) {
+      .ble-hero { padding:0 5.5vw }
+      header { padding-block:12px }
+      .brand { max-width:47%; gap:.6em; font-size:.62rem }
+      .tools { gap:12px }
+      button { font-size:.62rem }
+      main { grid-template-columns:minmax(0,1fr); gap:4vh; align-content:center; padding:4vh 0; text-align:center }
+      .emblem { grid-row:1; width:clamp(118px,22vh,203px); max-width:43vw }
+      h1 { font-size:10.1vw }
+      .subtitle { font-size:clamp(15px,4.4vw,24px) }
+      .label { margin:4.5vh auto 1.6em; gap:.65em; justify-content:center }
+      .label::before { content:""; height:1px; background:#888; flex:1 }
+      b,.sep { font-size:11.4vw }
+      .unit span { font-size:.62rem }
+      footer { flex-direction:column; align-items:start; gap:16px; padding:2.8vh 0 }
+      footer div:last-child { text-align:left }
+      footer div { gap:3px }
+      strong { font-size:1.06rem }
+      footer .mono { font-size:.61rem }
+    }
+    @media(max-width:370px) { .brand img {display:none} }
+  </style>
+</head>
+<body>
+  <div class="ble-hero">
+    <header>
+      <div class="brand mono"><img src="/launch/m0dul0.png" alt="">HackDev Convergence v1.0</div>
+      <div class="tools">
+        <button id="motion" type="button">Pause motion</button>
+        <button id="theme" type="button">Light mode</button>
+      </div>
+    </header>
+    <main>
+      <section data-enter>
+        <h1>M0DUL0CTF</h1>
+        <p class="subtitle">Bluetooth Low Energy Capture the Flag</p>
+        <div class="label mono" id="label">
+          <svg viewBox="0 0 36 30" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none"><circle cx="5" cy="15" r="2" fill="currentColor"/><path d="M11 9Q17 15 11 21"/><path d="M17 5Q27 15 17 25"/><path d="M23 1Q37 15 23 29"/></svg>
+          Registration opens in
+        </div>
+        <div class="clock" role="timer" aria-labelledby="label" data-open="{{.Opens}}" data-now="{{.Now}}">
+          <div class="unit"><b>--</b><span class="mono">Days</span></div>
+          <span class="sep" aria-hidden="true">:</span>
+          <div class="unit"><b>--</b><span class="mono">Hours</span></div>
+          <span class="sep" aria-hidden="true">:</span>
+          <div class="unit"><b>--</b><span class="mono">Minutes</span></div>
+          <span class="sep" aria-hidden="true">:</span>
+          <div class="unit"><b>--</b><span class="mono">Seconds</span></div>
+        </div>
+        <noscript>Refresh this page when registration opens.</noscript>
+      </section>
+      <img class="emblem" data-enter src="/launch/mhhc.svg" alt="Malaysia Hardware Hacking Community">
+    </main>
+    <footer>
+      <div><strong>{{.Date}}</strong><span class="mono">9 AM – 5 PM · Malaysia time (UTC+8)</span></div>
+      <div><strong>Xsolla Curine Academy</strong><span class="mono">Kuala Lumpur, Malaysia</span></div>
+    </footer>
+  </div>
+  <script>
+    const page = document.documentElement;
+    const motion = document.getElementById('motion');
+    const theme = document.getElementById('theme');
+    motion.hidden = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    motion.onclick = () => {
+      motion.textContent = page.classList.toggle('motion-paused') ? 'Resume motion' : 'Pause motion';
+    };
+    theme.onclick = () => {
+      theme.textContent = page.classList.toggle('light') ? 'Dark mode' : 'Light mode';
+    };
+    const clock = document.querySelector('.clock');
+    const digits = clock.querySelectorAll('b');
+    const deadline = performance.now() + Number(clock.dataset.open) - Number(clock.dataset.now);
+    function tick() {
+      const left = deadline - performance.now();
+      if (left <= 0) {
+        location.replace('/register');
+        return;
+      }
+      const s = Math.ceil(left / 1000);
+      [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60].forEach((n, i) => {
+        const value = String(n).padStart(2, '0');
+        if (digits[i].textContent !== value) digits[i].textContent = value;
+      });
+      setTimeout(tick, left % 1000 + 10);
+    }
+    tick();
+    addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) location.reload(); });
+  </script>
+</body>
+</html>

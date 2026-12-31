@@ -3,7 +3,9 @@
 import os
 import re
 import secrets
+import subprocess
 import sys
+import time
 
 import requests
 from sqlalchemy.engine.url import make_url
@@ -67,6 +69,30 @@ if sys.argv[1] == "test-event":
             "X-Forwarded-Host": staff,
         }
     )
+    opens = int(time.time()) + 4
+    proxy = subprocess.Popen(  # noqa: S603 - fixed binary on the disposable restore
+        [
+            "/opt/player-proxy",
+            "players",
+            "/run/site/web.sock",
+            str(opens),
+            str(opens + 60),
+            "/opt/launch",
+        ],
+        stdout=subprocess.PIPE,
+    )
+    if proxy.stdout.readline() != b"READY\n":
+        raise SystemExit("FAIL player proxy readiness")
+    page = request("/", 200, 8010)
+    if "Registration opens in" not in page.text or staff in page.text:
+        raise SystemExit("FAIL unexpected countdown")
+    request("/register", 302, 8010)
+    request("/register", 404, 8010, data={})
+    request("/api/v1/challenges", 404, 8010)
+    request("/launch/mhhc.svg", 200, 8010)
+    request("/admin", 404, 8010)
+    time.sleep(max(0, opens - time.time()) + 0.1)
+    request("/register", 200, 8010)
     request("/", 421, 8010, headers={"Host": staff})
     for path, status in (
         ("/", 200),

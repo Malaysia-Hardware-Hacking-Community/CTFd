@@ -36,7 +36,7 @@ To rehearse without claiming production or starting Tailscale, run `scripts/prod
 
 The VM uses `scripts/ctfd-event.sh` from the reviewed omen-dotfiles checkout. See that checkout’s `docs/ctfd.md` for the dedicated Cloudflare tunnel, restricted outbound connection and activation steps. The player origin is `http://127.0.0.1:8010`. Keep port 8008 private. Install the event files first, then run `scripts/production/ctl test-event` here to exercise both proxies on an isolated restore. No Cloudflare credentials are needed for this rehearsal.
 
-The default date is blank. The disabled schedule opens nothing. Once configured and armed for a specific day, public access runs from 09:00 to 17:00 Malaysia time. For early shutdown, run `scripts/ctfd-event.sh --disable` in the omen-dotfiles checkout before stopping any web services. An armed timer can restart the production web service during the window.
+The schedule is disabled by default. Arming it makes the countdown public immediately. On Saturday, 30 January 2027 the server opens registration at 09:00 Malaysia time (UTC+8) and sends waiting visitors to the registration page. The public connector stops at 17:00. The clock on a visitor’s device cannot unlock early access. For early shutdown, run `scripts/ctfd-event.sh --disable` in the omen-dotfiles checkout before stopping any web services. An armed timer can restart the production web service during the window.
 
 ## Run the SQLite preview instead
 
