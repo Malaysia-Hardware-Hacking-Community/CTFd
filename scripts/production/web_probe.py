@@ -6,6 +6,7 @@ import secrets
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from sqlalchemy.engine.url import make_url
@@ -21,7 +22,8 @@ if (url.host, url.database) != ("127.0.0.1", "recovered") or os.listdir(
     raise SystemExit("FAIL requires a networkless restore")
 
 password = secrets.token_hex(24)
-with create_app().app_context():
+app = create_app()
+with app.app_context():
     admin = Admins.query.filter_by(banned=False).first()
     name = admin.name
     admin.password = password
@@ -33,9 +35,9 @@ staff = os.environ["CTFD_HOST"]
 client.headers.update(Host=staff)
 
 
-def request(path, expected, port=8008, **kwargs):
-    result = client.request(
-        "POST" if "data" in kwargs else "GET",
+def request(path, expected, port=8008, session=client, **kwargs):
+    result = session.request(
+        "POST" if "data" in kwargs or "json" in kwargs else "GET",
         f"http://127.0.0.1:{port}" + path,
         allow_redirects=False,
         timeout=10,
@@ -60,7 +62,7 @@ request("/ble-commands", 200)
 if len(request("/api/v1/challenges", 200).json()["data"]) != 20:
     raise SystemExit("FAIL unexpected catalog")
 
-if sys.argv[1] == "test-event":
+if sys.argv[1] in ("test-event", "test-booth"):
     client.cookies.clear()
     client.headers.update(
         {
@@ -69,14 +71,34 @@ if sys.argv[1] == "test-event":
             "X-Forwarded-Host": staff,
         }
     )
+    from unittest.mock import patch
+
+    from event import reset, schedule
+    from leaderboard import current_ranking
+
+    from CTFd.models import Challenges, Configs, Flags, Submissions, Users
+
     opens = int(time.time()) + 4
+    visitors = 300 if sys.argv[1] == "test-booth" else 1
+    closes = opens + 900
+    with app.app_context():
+        Configs.query.filter(Configs.key.in_(("start", "end", "freeze"))).update(
+            {"value": None}, synchronize_session=False
+        )
+        schedule(opens, closes)
+        try:
+            reset(opens, closes)
+        except ValueError:
+            db.session.rollback()
+        else:
+            raise SystemExit("FAIL premature reset allowed")
     proxy = subprocess.Popen(  # noqa: S603 - fixed binary on the disposable restore
         [
             "/opt/player-proxy",
             "players",
             "/run/site/web.sock",
             str(opens),
-            str(opens + 60),
+            str(closes),
             "/opt/launch",
         ],
         stdout=subprocess.PIPE,
@@ -109,3 +131,69 @@ if sys.argv[1] == "test-event":
     request(
         "/login", 403, 8010, data={"name": name, "password": password, "nonce": nonce}
     )
+
+    def play(_):
+        with requests.Session() as session:
+            session.headers.update(client.headers)
+            session.trust_env = False
+
+            def visit(path, expected, **kwargs):
+                return request(path, expected, 8010, session=session, **kwargs)
+
+            signup = visit("/register", 200)
+            player = "rehearsal-" + secrets.token_hex(6)
+            visit(
+                "/register",
+                302,
+                data={
+                    "name": player,
+                    "email": player + "@example.org",
+                    "password": secrets.token_hex(20),
+                    "nonce": re.search(
+                        r'name="nonce"[^>]*value="([^"]+)"', signup.text
+                    )[1],
+                },
+            )
+            catalog = visit("/api/v1/challenges", 200).json()["data"]
+            (gift,) = (row for row in catalog if row["name"].startswith("Flag 1 — "))
+            detail = visit(f"/api/v1/challenges/{gift['id']}", 200).json()["data"]
+            guide = visit("/ble-commands", 200)
+            nonce = re.search(r"'csrfNonce': \"([0-9a-f]+)\"", guide.text)[1]
+            code = re.search(r"gift flag `([^`]+)`", detail["description"])[1]
+            result = visit(
+                "/api/v1/challenges/attempt",
+                200,
+                headers={"CSRF-Token": nonce},
+                json={"challenge_id": gift["id"], "submission": f"M0DUL0CTF{{{code}}}"},
+            )
+            if result.json()["data"]["status"] != "correct":
+                raise SystemExit("FAIL gift submission")
+            return player
+
+    # Five boards share the booth address. Leave room for the registration rate limit.
+    players = set()
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        for first in range(0, visitors, 5):
+            if first and first % 10 == 0:
+                time.sleep(5.2)
+            players.update(pool.map(play, range(first, min(first + 5, visitors))))
+            if len(players) % 50 == 0:
+                print(f"PASS {len(players)} registrations and solves", flush=True)
+    board = request("/api/v1/scoreboard", 200, 8010).json()["data"]
+    if len(players) != visitors or not players <= {
+        r["name"] for r in board if r["score"] == 100
+    }:
+        raise SystemExit("FAIL player missing from scoreboard")
+    with app.app_context():
+        ranks = current_ranking()["rankings"]
+        if not players <= {r["name"] for r in ranks if r["score"] == 100}:
+            raise SystemExit("FAIL leaderboard export")
+        with patch("event.time.time", return_value=closes + 1):
+            reset(opens, closes)
+        if (
+            Users.query.count()
+            or Submissions.query.count()
+            or Challenges.query.count() != 20
+            or Flags.query.count() != 20
+        ):
+            raise SystemExit("FAIL event reset")

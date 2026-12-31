@@ -1,9 +1,7 @@
 """Archive the final scoreboard and optionally retire the VM's dedicated SQLite site."""
 
 import argparse
-import csv
 import fcntl
-import io
 import json
 import os
 import sqlite3
@@ -17,8 +15,7 @@ from flask import Flask
 
 from CTFd.cache import cache
 from CTFd.models import db
-from CTFd.utils import get_config
-from CTFd.utils.scores import get_standings
+from scripts.leaderboard import current_ranking, write_files
 
 SITE = "mhhc-ctfd"
 DATA = Path(__file__).resolve().parents[1] / ".data" / "mhhc-preview"
@@ -43,54 +40,16 @@ def rankings(source):
             original.backup(snapshot)
         if snapshot.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise RuntimeError("Database integrity check failed")
-        mode = get_config("user_mode")
-        if mode not in ("users", "teams") or not get_config("setup"):
-            raise RuntimeError("Expected a configured competition")
-        # Admin standings include scores after a public freeze. Preserve CTFd tie order.
-        rows = []
-        for row in get_standings(admin=True):
-            if not row.banned and not row.hidden:
-                rows.append(
-                    {
-                        "rank": len(rows) + 1,
-                        "account_id": row.account_id,
-                        "name": row.name,
-                        "score": int(row.score),
-                    }
-                )
-        return {"event": get_config("ctf_name"), "mode": mode, "rankings": rows}
+        return current_ranking()
 
 
 def export_ranking(db_path, output_parent):
     data = rankings(db_path)
     now = datetime.now(timezone.utc)
-    data["captured_utc"] = now.isoformat()
-    table = io.StringIO(newline="")
-    writer = csv.writer(table)
-    writer.writerow(["rank", "account_id", "name", "score"])
-    for row in data["rankings"]:
-        name = row["name"]
-        if name.lstrip().startswith(("=", "+", "-", "@")) or name.startswith(
-            ("\t", "\r", "\n")
-        ):
-            name = "'" + name
-        writer.writerow([row["rank"], row["account_id"], name, row["score"]])
-
     output_parent.mkdir(mode=0o700, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output_parent, prefix=".pending-") as tmp:
         stage = Path(tmp)
-        for filename, content in (
-            ("leaderboard.json", json.dumps(data, ensure_ascii=False, indent=2) + "\n"),
-            ("leaderboard.csv", table.getvalue()),
-        ):
-            path = stage / filename
-            raw = content.encode("utf-8")
-            with path.open("xb") as f:
-                f.write(raw)
-                f.flush()
-                os.fsync(f.fileno())
-            if path.read_bytes() != raw:
-                raise RuntimeError(f"Archive verification failed for {filename}")
+        write_files(data, stage, now)
         result = output_parent / now.strftime("%Y%m%dT%H%M%S.%fZ")
         stage.rename(result)
         for directory in (result, output_parent, output_parent.parent):

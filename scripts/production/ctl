@@ -4,12 +4,16 @@ set -euo pipefail
 umask 077
 state=$HOME/.local/state/m0dul0ctf
 backups=$state/backups
+results=$HOME/ctfd-results/production
 db=m0dul0-db
 redis=m0dul0-redis
 mysql_image=docker.io/library/mariadb:10.11
 redis_image=docker.io/library/redis:7.4-alpine
 fail() { echo "FAIL $*" >&2; exit 1; }
-[[ $# == 1 ]] || fail 'usage: scripts/production/ctl stage|init|check|backup|verify|setup|setup-preview|test-web|test-event|private|offline'
+case ${1:-} in
+    verify-archive|recover) [[ $# == 2 ]] || fail "usage: scripts/production/ctl $1 ARCHIVE_ID" ;;
+    *) [[ $# == 1 ]] || fail 'use one action from scripts/production/README.md' ;;
+esac
 if [[ $0 == "$state/bin/ctl" ]]; then
     case $1 in
         serve|stop|backup|web|claimed) ;;
@@ -25,6 +29,7 @@ fi
 [[ $(realpath -m "$state") == "$state" ]] || fail 'unexpected state symlink'
 work=$(mktemp -d "${XDG_RUNTIME_DIR:?}/m0dul0.XXXXXXXX")
 staging=
+snapshot=
 web_id=$work/web.id
 node=$XDG_RUNTIME_DIR/m0dul0-ctfd-node
 scratch=m0dul0-${work##*.}
@@ -39,7 +44,7 @@ cleanup() {
         if [[ -s $id ]]; then podman rm --force --time 5 --ignore "$(cat "$id")" >/dev/null; fi
     done
     remove_scratch
-    if [[ -n ${staging:-} && $staging == "$backups"/.pending-* ]]; then rm -rf -- "$staging"; fi
+    if [[ $staging == "$backups"/.pending-* || $staging == "$results"/.pending-* ]]; then rm -rf -- "$staging"; fi
     rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -59,7 +64,7 @@ ready() {
 sql() {
     podman exec -i "$1" sh -ec '
       export MYSQL_PWD=$MARIADB_PASSWORD
-      exec mariadb --batch --skip-column-names --user=ctfd "$MARIADB_DATABASE"
+      exec mariadb --binary-mode --local-infile=0 --batch --skip-column-names --user=ctfd "$MARIADB_DATABASE"
     '
 }
 dump() {
@@ -98,7 +103,6 @@ backup() {
     check
     exec 8>"$state/backup.lock"
     flock -n 8 || fail 'backup already running'
-    local snapshot
     staging=$(mktemp -d "$backups/.pending-XXXXXXXX")
     snapshot=$(date -u +%Y%m%dT%H%M%S%NZ)
     dump "$db" > "$staging/database.sql"
@@ -119,11 +123,17 @@ backup() {
     done
 }
 verify() {
-    local latest
-    latest=$(find "$backups" -mindepth 2 -maxdepth 2 -path "$backups/20*/SHA256SUMS" | sort | tail -1)
-    [[ -n $latest ]] || fail 'no complete snapshots'
-    local dir=${latest%/*}
-    (cd "$dir" && sha256sum database.sql uploads.tar | cmp - SHA256SUMS)
+    local latest dir=${1:-}
+    if [[ -z $dir ]]; then
+        latest=$(find "$backups" -mindepth 2 -maxdepth 2 -path "$backups/20*/SHA256SUMS" | sort | tail -1)
+        [[ -n $latest ]] || fail 'no complete snapshots'
+        dir=${latest%/*}
+    fi
+    if [[ ${2:-} == recovery ]]; then
+        (cd "$dir" && sha256sum database.sql uploads.tar leaderboard.json leaderboard.csv | cmp - SHA256SUMS)
+    else
+        (cd "$dir" && sha256sum database.sql uploads.tar | cmp - SHA256SUMS)
+    fi
     podman run -d "${base[@]}" "${database[@]}" --tmpfs /var/lib/mysql:rw,size=768m \
         --name "$scratch" --cidfile "$work/id" -e MARIADB_DATABASE=recovered \
         "$password" "$(cat "$state/mysql-image")" "${options[@]}" >/dev/null
@@ -132,6 +142,14 @@ verify() {
     dump "$scratch" | cmp - "$dir/database.sql"
     install -m 444 scripts/production/{claim,probe}.py "$work/"
     sed -e 's@/ctfd_event$@/recovered@' -e '/^REDIS_URL=/d' "$state/app.env" > "$work/restore.env"
+    if [[ ${2:-} == ranking || ${2:-} == recovery ]]; then
+        event_app "$scratch" "$work/restore.env" ranking
+    fi
+    if [[ ${2:-} == recovery || ${2:-} == rehearsal ]]; then
+        schema "$scratch" > "$work/schema"
+        recovery_schema "$scratch" > "$work/tables"
+        recovery_rows "$scratch" > "$work/rows"
+    fi
     podman run --rm -i "${base[@]}" --network="container:$scratch" --env-file "$work/restore.env" \
         --tmpfs /tmp:rw,mode=1777 \
         -v "$work/claim.py:/opt/CTFd/claim.py:ro" -v "$work/probe.py:/opt/CTFd/probe.py:ro" \
@@ -194,12 +212,14 @@ check_routes() {
 test_web() {
     local proxy=$state/proxy/bin/ctfd-proxy
     local -a extra=()
-    if [[ $1 == test-event ]]; then
+    if [[ $1 == test-event || $1 == test-booth ]]; then
         local players=$HOME/.local/state/ctfd-event/proxy/bin/ctfd-proxy
         [[ -x $players ]] || fail 'install the player proxy first'
         mkdir -m 755 "$work/launch"
         install -m 444 "$HOME/.local/state/ctfd-event/launch/"* "$work/launch/"
-        extra=(-v "$(realpath "$players"):/opt/player-proxy:ro" -v "$work/launch:/opt/launch:ro")
+        install -m 444 scripts/leaderboard.py scripts/production/event.py "$work/"
+        extra=(-v "$work/event.py:/opt/CTFd/event.py:ro" -v "$work/leaderboard.py:/opt/CTFd/leaderboard.py:ro"
+               -v "$(realpath "$players"):/opt/player-proxy:ro" -v "$work/launch:/opt/launch:ro")
     fi
     [[ -x $proxy ]] || fail 'install the private proxy first'
     host=$(sed -n 's/^CTFD_ADMIN_HOST=//p' "$work/restore.env")
@@ -207,7 +227,7 @@ test_web() {
         --tmpfs /data "$(podman inspect -f '{{.Image}}' "$redis")" \
         redis-server --bind 127.0.0.1 --save '' --appendonly no >/dev/null
     echo 'REDIS_URL=redis://127.0.0.1:6379/0' >> "$work/restore.env"
-    start_web "$scratch" "$work/restore.env" "$work/http" --tmpfs /var/uploads:rw,mode=1777 \
+    start_web "$scratch" "$work/restore.env" "$work/http" --cpus=2 --memory=1024m --tmpfs /var/uploads:rw,mode=1777 \
         "${extra[@]}" -v "$(realpath "$proxy"):/opt/private-proxy:ro" -e "CTFD_HOST=$host"
     local id
     id=$(cat "$web_id")
@@ -217,7 +237,8 @@ test_web() {
         fail 'private proxy smoke test'
     }
     echo 'PASS isolated private login, player isolation and setup denial'
-    if [[ $1 == test-event ]]; then echo 'PASS countdown, registration opening and admin login denial'; fi
+    if [[ $1 == test-booth ]]; then grep '^PASS 300 registrations and solves$' "$work/web-test.log"; fi
+    if [[ $1 == test-event || $1 == test-booth ]]; then echo 'PASS countdown, admin denial, registration, gift solve, scoreboard and post-cutoff reset'; fi
 }
 
 prepare() {
@@ -314,6 +335,130 @@ PY
     echo 'PASS permanent storage initialized'
 }
 
+event_window() {
+    # Use the installed connector's parser, timezone and opening hours.
+    python3 -IB - "$1" <<'PY'
+import datetime as dt
+import json, runpy, sys
+from pathlib import Path
+
+runner = runpy.run_path(str(Path.home()/".local/libexec/ctfd_event.py"))
+window = runner["load_config"]()
+if not window:
+    if sys.argv[1] == "schedule":
+        sys.exit("Arm a valid future tunnel schedule first")
+    day = dt.date.fromisoformat(json.loads(runner["CONFIG"].read_text())["date"])
+    window = [dt.datetime.combine(day, dt.time.fromisoformat(runner[k]), runner["TZ"]) for k in ("OPEN","CUTOFF")]
+if sys.argv[1] != "schedule" and runner["now"]() < window[1]:
+    sys.exit("Event has not ended")
+print(*(int(t.timestamp()) for t in window))
+PY
+}
+
+event_app() {
+    local namespace=$1 envfile=$2 action=$3
+    shift 3
+    install -m 444 scripts/leaderboard.py scripts/production/event.py "$work/"
+    podman run --rm "${base[@]}" --network="container:$namespace" --env-file "$envfile" \
+        --read-only --tmpfs /tmp:rw,mode=1777 --cap-drop=all --security-opt=no-new-privileges \
+        -v "$work/event.py:/opt/CTFd/event.py:ro" -v "$work/leaderboard.py:/opt/CTFd/leaderboard.py:ro" \
+        --user 1001:0 --entrypoint python "$(cat "$state/image")" event.py "$action" "$@" \
+        >"$work/event.json" 2>"$work/event.log" || {
+        grep -E '^(ValueError:|RuntimeError:|  File |Expected |Unexpected |Only )' "$work/event.log" | tail -6 >&2 || :
+        fail "event $action failed"
+    }
+}
+
+archive() {
+    claimed
+    backup
+    local source=$backups/$snapshot
+    verify "$source" ranking
+    [[ $(realpath -m "$results") == "$results" ]] || fail 'unexpected archive path'
+    mkdir -p "$results"
+    [[ $(stat -c '%a:%u' "$results") == "700:$UID" ]] || fail 'private archive directory required'
+    staging=$(mktemp -d "$results/.pending-XXXXXXXX")
+    cp "$source"/{database.sql,uploads.tar,SHA256SUMS} "$staging/"
+    python3 scripts/leaderboard.py "$staging" < "$work/event.json"
+    (cd "$staging" && sha256sum leaderboard.json leaderboard.csv >> SHA256SUMS &&
+        sha256sum --check --strict --quiet SHA256SUMS)
+    sync -f "$staging"
+    mv -T "$staging" "$results/$snapshot"
+    sync -f "$results"
+    echo "PASS verified archive $results/$snapshot"
+}
+
+require_offline() {
+    local unit
+    for unit in ctfd-event-reconcile.timer ctfd-event-reconcile.service ctfd-event-tunnel.service \
+        m0dul0-private.service m0dul0-web.service; do
+        [[ $(systemctl --user show -p ActiveState --value "$unit") == inactive ]] || fail "stop $unit first"
+    done
+    [[ $(systemctl --user show -p UnitFileState --value ctfd-event-reconcile.timer) == disabled ]] ||
+        fail 'disable the event timer first'
+    if podman container exists m0dul0-web; then
+        fail 'web container still present'
+    elif [[ $? != 1 ]]; then
+        fail 'could not confirm web container is absent'
+    fi
+    python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["enabled"] is not False)' \
+        < "$HOME/.config/ctfd-event/event.json" || fail 'disable the event schedule first'
+}
+
+recovery_rows() {
+    podman exec "$1" sh -ec '
+      export MYSQL_PWD=$MARIADB_PASSWORD
+      exec mariadb-dump --user=ctfd --single-transaction --quick --order-by-primary --compact \
+        --no-create-info --skip-add-locks --skip-disable-keys --skip-triggers --hex-blob "$MARIADB_DATABASE"
+    '
+}
+
+schema() {
+    podman exec "$1" sh -ec '
+      export MYSQL_PWD=$MARIADB_PASSWORD
+      exec mariadb-dump --user=ctfd --no-data --skip-comments --no-tablespaces "$MARIADB_DATABASE"
+    ' | sed -E 's/ AUTO_INCREMENT=[0-9]+//g'
+}
+
+recovery_schema() {
+    sql "$1" <<'SQL'
+SELECT IF(ENGINE='InnoDB', TABLE_NAME, 'invalid!') FROM information_schema.TABLES
+WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME;
+SQL
+}
+
+apply_rows() {
+    local target=$1 table
+    schema "$target" | cmp - "$work/schema"
+    recovery_schema "$target" | cmp - "$work/tables"
+    [[ -s $work/rows && -s $work/tables ]] || fail 'missing recovery data'
+    {
+        echo 'SET FOREIGN_KEY_CHECKS=0; START TRANSACTION;'
+        while read -r table; do
+            [[ $table =~ ^[a-z_]+$ ]] || fail 'unexpected recovery table'
+            printf "DELETE FROM \`%s\`;\n" "$table"
+        done < "$work/tables"
+        cat "$work/rows"
+        echo 'COMMIT; SET FOREIGN_KEY_CHECKS=1;'
+    } > "$work/import.sql"
+    sql "$target" < "$work/import.sql" 2>"$work/import.log" || fail 'recovery import failed'
+    recovery_rows "$target" | cmp - "$work/rows"
+}
+
+restore_archive() {
+    local dir=$results/$1 file
+    [[ $1 =~ ^20[0-9]{6}T[0-9]{15}Z$ && $(realpath "$dir") == "$dir" &&
+        $(stat -c '%a:%u' "$dir") == "700:$UID" ]] || fail 'invalid private archive'
+    for file in database.sql uploads.tar SHA256SUMS leaderboard.json leaderboard.csv; do
+        [[ -f $dir/$file && ! -L $dir/$file && $(stat -c '%a:%u' "$dir/$file") == "600:$UID" ]] ||
+            fail 'unsafe archive file'
+    done
+    [[ $(tar -tf "$dir/uploads.tar") == ./ ]] || fail 'recovery requires an upload-free BLE event'
+    verify "$dir" recovery
+    apply_rows "$scratch"
+    echo "PASS recovery rehearsal $1"
+}
+
 offline() {
     systemctl --user stop m0dul0-private.service m0dul0-web.service
     if [[ -f $node ]]; then
@@ -353,11 +498,86 @@ case $1 in
         while sleep 15; do claimed; check_routes; done
         ;;
     claimed) claimed ;;
-    test-web|test-event) identity; verify; test_web "$1" ;;
+    schedule|archive|finish|reset-after-event|recover|verify-archive)
+        exec 9>"$state/private.lock"
+        flock -n 9 || fail 'event maintenance already running'
+        case $1 in
+            schedule)
+                claimed
+                window=$(event_window schedule)
+                read -r start end <<< "$window"
+                backup
+                event_app "$db" "$state/app.env" schedule "$start" "$end"
+                echo "PASS CTFd start=$start end=$end"
+                ;;
+            archive) archive ;;
+            finish)
+                event_window finish >/dev/null
+                claimed
+                "$HOME/projects/omen-dotfiles/scripts/ctfd-event.sh" --disable
+                python3 -IB - <<'PYEND'
+import json, os, tempfile
+from pathlib import Path
+path = Path.home()/".config/ctfd-event/event.json"
+data = json.loads(path.read_text())
+data["enabled"] = False
+with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as f:
+    print(json.dumps(data), file=f)
+os.replace(f.name, path)
+PYEND
+                offline
+                require_offline
+                archive
+                ;;
+            verify-archive) identity; restore_archive "$2" ;;
+            recover)
+                require_offline
+                check
+                [[ $status == unclaimed ]] || fail 'recovery requires a fresh unclaimed site'
+                backup
+                [[ $(tar -tf "$backups/$snapshot/uploads.tar") == ./ ]] || fail 'target has uploads'
+                restore_archive "$2"
+                require_offline
+                check
+                [[ $status == unclaimed ]] || fail 'site changed during recovery'
+                apply_rows "$db"
+                podman exec "$redis" redis-cli FLUSHDB | grep -qx OK
+                claimed
+                echo 'PASS recovered event, routes remain disabled'
+                ;;
+            reset-after-event)
+                window=$(event_window reset)
+                read -r start end <<< "$window"
+                require_offline
+                archive
+                [[ $(tar -tf "$results/$snapshot/uploads.tar") == ./ ]] || fail 'unexpected uploads, preserve and review'
+                require_offline
+                claimed
+                event_app "$db" "$state/app.env" reset "$start" "$end"
+                podman exec "$redis" redis-cli FLUSHDB | grep -qx OK
+                check
+                [[ $status == unclaimed ]] || fail 'expected an unclaimed event'
+                echo 'PASS fresh event, admin setup required. Keep all routes disabled.'
+                ;;
+        esac
+        ;;
+    test-web) identity; verify; test_web "$1" ;;
+    test-event|test-booth)
+        identity
+        verify "" rehearsal
+        test_web "$1"
+        podman stop --time 10 "$(cat "$web_id")" >/dev/null
+        apply_rows "$scratch"
+        echo 'PASS restored original rows after disposable reset'
+        ;;
     stage) prepare ;;
     init) initialize ;;
     check) check; echo "PASS isolated event database ($status), uploads and Redis" ;;
     setup|setup-preview)
+        if [[ $1 == setup ]]; then
+            exec 9>"$state/private.lock"
+            flock -n 9 || fail 'event maintenance already running'
+        fi
         [[ -t 0 && -t 1 ]] || fail 'use a private interactive VM terminal'
         install -m 444 scripts/production/claim.py "$work/"
         if [[ $1 == setup ]]; then
