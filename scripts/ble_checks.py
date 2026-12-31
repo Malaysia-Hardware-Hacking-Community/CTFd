@@ -1,5 +1,6 @@
 """Exercise the full import and player workflow in a disposable CTFd instance."""
 
+import hashlib
 import logging
 import shutil
 import tempfile
@@ -97,12 +98,30 @@ class BleChecks(unittest.TestCase):
                 self.assertEqual(reconcile(records), 0)
                 set_config("ctf_name", "MHHC-BLE")
                 guide = Pages.query.filter_by(route="ble-commands").one()
-                guide.content = guide.content.replace("M0DUL0CTF", "MHHC-BLE", 1)
-                for row in Challenges.query.all():
-                    row.category = "MHHC-BLE"
-                db.session.commit()
-                self.assertEqual(reconcile(records, apply=True), 0)
-                db.session.remove()
+                guide_id = guide.id
+                old = "# M0DUL0CTF commands\n\nOld guide"
+                digest = hashlib.sha256(old.encode()).hexdigest()
+                with patch("scripts.ble.PREVIOUS_GUIDE", digest):
+                    guide.content = old
+                    guide.auth_required = False
+                    with self.assertRaisesRegex(ValueError, "Conflicting BLE commands"):
+                        reconcile(records, apply=True)
+                    db.session.rollback()
+                    for row in Challenges.query.all():
+                        row.category = "MHHC-BLE"
+                    for content in (old.replace("M0DUL0CTF", "MHHC-BLE"), old):
+                        guide = db.session.get(Pages, guide_id)
+                        guide.content = content
+                        db.session.commit()
+                        with self.assertRaisesRegex(
+                            ValueError, "category|Conflicting BLE commands"
+                        ):
+                            reconcile(records)
+                        self.assertEqual(reconcile(records, apply=True), 0)
+                        db.session.remove()
+                        self.assertEqual(reconcile(records), 0)
+                        saved = Pages.query.filter_by(route="ble-commands").one()
+                        self.assertEqual(saved.id, guide_id)
                 self.assertEqual(get_config("ctf_name"), "M0DUL0CTF")
                 self.assertEqual(reconcile(records), 0)
                 for row in Challenges.query.all():
@@ -131,6 +150,10 @@ class BleChecks(unittest.TestCase):
                     b"gratttool --scan",
                     b"gatttool -b",
                     b"--char-write-req",
+                    b"wamble scan -n M0DUL0CTF",
+                    b"write-req ff02",
+                    b"wble-central -i INTERFACE interactive",
+                    b"write SUBMIT_HANDLE",
                     b"0xff02",
                     b"M0DUL0CTF{VALUE}",
                 ):

@@ -36,7 +36,8 @@ COMMANDS = {
     "format": "markdown",
     "link_target": None,
 }
-REVIEWED = "ae5149b41085a5fb72a8989e7b8f8ec2139566783311ea848549376b52477ef4"
+PREVIOUS_GUIDE = "f77b80504b432d262dcc55678294b4129c465d03de343b80ce7f839fbc061d9e"
+REVIEWED = "7f7fc6ac8303ae6ed7e49da66f35969a044ff0f35a79b13521fab8b580e94858"
 
 
 def catalog(root=SOURCE):
@@ -166,16 +167,20 @@ def reconcile(records, apply=False):
         db.session.add(Pages(**COMMANDS))
     elif page.files or any(
         getattr(page, key) != value
-        and not (
-            apply
-            and key == "content"
-            and page.content == value.replace(NAME, PREVIOUS, 1)
-        )
         for key, value in COMMANDS.items()
+        if key != "content"
     ):
         raise ValueError("Conflicting BLE commands page")
+    elif page.content != COMMANDS["content"]:
+        content = page.content or ""
+        if content.startswith(f"# {PREVIOUS} commands\n"):
+            content = content.replace(PREVIOUS, NAME, 1)
+        if not apply or hashlib.sha256(content.encode()).hexdigest() != PREVIOUS_GUIDE:
+            raise ValueError("Conflicting BLE commands page")
     if apply:
         rename_event()
+        if page is not None and page.content != COMMANDS["content"]:
+            page.content = COMMANDS["content"]
     for row, fields in upgrades:
         row.value = fields["value"]
         row.description = fields["description"]
