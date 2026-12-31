@@ -88,6 +88,13 @@ class BleChecks(unittest.TestCase):
                 db.session.remove()
                 self.assertEqual(reconcile(records, apply=True), 0)
                 ids = {row.position: row.id for row in Challenges.query.all()}
+                self.assertEqual({row.category for row in Challenges.query.all()}, {"BLE"})
+                for row in Challenges.query.all():
+                    row.category = "M0DUL0CTF"
+                db.session.commit()
+                self.assertEqual(reconcile(records, apply=True), 0)
+                db.session.remove()
+                self.assertEqual(reconcile(records), 0)
                 set_config("ctf_name", "MHHC-BLE")
                 guide = Pages.query.filter_by(route="ble-commands").one()
                 guide.content = guide.content.replace("M0DUL0CTF", "MHHC-BLE", 1)
@@ -134,6 +141,7 @@ class BleChecks(unittest.TestCase):
                 db.session.rollback()
                 listing = client.get("/api/v1/challenges").get_json()["data"]
                 self.assertEqual(len(listing), 20)
+                self.assertEqual({item["category"] for item in listing}, {"BLE"})
                 self.assertEqual(
                     [item["value"] for item in listing],
                     [100] * 7 + [250] * 7 + [500] * 2 + [250, 500, 500, 100],
