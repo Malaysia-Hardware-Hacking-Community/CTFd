@@ -1,4 +1,4 @@
-<nav class="navbar navbar-expand-xl navbar-dark">
+<nav class="navbar navbar-expand-xl">
   <div class="container">
     <a href="{{ url_for('views.static_html', route='/') }}" class="navbar-brand">
       {% if Configs.ctf_logo %}
@@ -159,10 +159,9 @@
         <li class="nav-item">
           <button class="nav-link theme-switch" aria-label="{% trans %}Toggle theme{% endtrans %}" type="button">
             <span data-bs-toggle="tooltip" data-bs-placement="bottom" title="{% trans %}Toggle theme{% endtrans %}">
-              <i class="fas fa-sun d-none d-xl-inline"></i>
+              <i class="fas fa-sun"></i>
             </span>
             <span class="d-sm-inline d-xl-none">
-              <i class="fas fa-sun pe-1"></i>
               {% trans %}Toggle theme{% endtrans %}
             </span>
           </button>

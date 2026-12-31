@@ -42,11 +42,14 @@ a:hover, .nav-link:hover { color: var(--dim); }
 main a:not(.btn, .nav-link), .footer a:hover { text-decoration: underline !important; text-underline-offset: .25em; }
 body :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 
-.navbar { background: #101010; color: #f4f4f4; padding: 0; }
+.navbar, .ble-hero, .jumbotron { background: var(--paper); color: var(--ink); }
+[data-bs-theme="light"] :is(.ble-hero, .jumbotron)::before,
+[data-bs-theme="light"] :is(.community, .navbar-brand img:not(.ctf_logo)) { filter: invert(1); }
+.navbar { padding: 0; }
 .navbar .container { min-height: 74px; padding-block: .45rem; }
-.navbar-brand { margin-right: 3vw; }
-.navbar .nav-link { color: #ececec; font-weight: 550; font-size: .95rem; }
-.navbar .nav-link:hover { color: white; text-decoration: underline !important; text-underline-offset: .4em; }
+.navbar .navbar-brand { color: inherit; margin-right: 3vw; }
+.navbar .nav-link { color: inherit; font-weight: 550; font-size: .95rem; }
+.navbar .nav-link:hover { color: var(--ink); text-decoration: underline !important; text-underline-offset: .4em; }
 .navbar-nav { gap: .45rem; }
 @media (min-width: 1200px) {
   .account-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -87,14 +90,13 @@ body :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .ble-hero h1 { font: 400 min(6.6vw, 5.95rem)/1.1 Michroma, sans-serif; letter-spacing: -.055em; }
 .intro { font-size: clamp(1.75rem, 3vw, 3rem); line-height: 1.08; font-weight: 610; letter-spacing: -.04em; margin: 1.8rem 0 2rem; }
 .community { width: 100%; max-width: 360px; justify-self: center; }
-.venue { text-transform: none; color: #ececec; letter-spacing: 0; }
+.venue { text-transform: none; letter-spacing: 0; }
 .venue time { font: 610 1.3rem Archivo, sans-serif; letter-spacing: -.03em; }
 .hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem 1.5rem; }
 .hero-actions a { font-weight: 550; }
-.hero-actions a:hover { color: white; }
 .hero-actions span { margin-left: .6rem; font-size: 1.2em; }
-.hero-actions .btn { background: #ececec; color: #101010; padding: .8em 1.3em; }
-.hero-actions .btn:hover { background: #101010; border-color: white; }
+.hero-actions .btn { background: var(--ink); color: var(--paper); padding: .8em 1.3em; }
+.hero-actions .btn:hover { background: var(--paper); color: var(--ink); border-color: currentColor; }
 .briefing section { padding-top: clamp(2rem,4vw,4rem); }
 .briefing h2 { margin: 0; }
 .technical, .eyebrow { text-transform: uppercase; letter-spacing: .035em; }
@@ -123,7 +125,7 @@ body :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .rules p { font-size: 1.1rem; max-width: 67ch; }
 .jumbotron { padding: clamp(2.4rem,4vw,4rem) 0; text-align: left; border-top: 1px solid #555; }
 .jumbotron h1 { margin: 0; font-weight: 610; }
-.eyebrow { color: #ececec; margin-bottom: .85rem; }
+.eyebrow { margin-bottom: .85rem; }
 .command-guide.page-content { padding-top: 0; }
 .command-guide h1:first-child { display: none; }
 .command-guide h2 { border-top: 1px solid var(--rule); padding-top: 1.5rem; }
@@ -198,7 +200,6 @@ label + .text-danger, .rating-row .text-success { color: var(--ink) !important; 
 .challenge-input { font-family: var(--bs-font-monospace); font-size: .87rem; }
 .progress, .progress ~ div svg, #score-graph { filter: grayscale(1); }
 [data-bs-theme="dark"] #score-graph { filter: grayscale(1) invert(1); }
-.jumbotron .badge { color: #101010 !important; background: #ececec !important; }
 
 @media (max-width: 767px) {
   .navbar .container { min-height: 66px; padding-block: .65rem; }
