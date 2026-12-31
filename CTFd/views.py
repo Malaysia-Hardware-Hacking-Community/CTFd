@@ -1,4 +1,5 @@
 import os  # noqa: I001
+import re
 
 from flask import (
     Blueprint,
@@ -398,10 +399,14 @@ def static_html(route):
         if page.auth_required and authed() is False:
             return redirect(url_for("auth.login", next=request.full_path))
 
-        # Only replace the untouched starter page. Preserve uploaded banners and edits.
-        default_index = route == "index" and page.content == _default_index(
-            url_for("views.themes", path="img/logo.png")
-        )
+        default_index = False
+        if route == "index":
+            # Setup stores the logo's per-run cache key. Ignore only that key.
+            banner = url_for("views.themes_beta", path="img/logo.png")
+            content = re.sub(
+                r'(?<=/img/logo\.png)\?d=[0-9a-f]{8}(?=")', "", page.content or ""
+            )
+            default_index = content == _default_index(banner)
         return render_template(
             "page.html", content=page.html, title=page.title, default_index=default_index
         )
