@@ -7,14 +7,15 @@ import re
 from pathlib import Path
 
 from CTFd import create_app
-from CTFd.cache import clear_challenges, clear_pages, clear_standings
+from CTFd.cache import clear_challenges, clear_config, clear_pages, clear_standings
 from CTFd.constants.themes import DEFAULT_THEME
 from CTFd.models import Challenges, Flags, Pages, db
 from CTFd.utils import get_config
+from scripts.ble_brand import NAME, PREVIOUS, rename_event
 from scripts.ble_source import load_source
 
 SOURCE = Path(__file__).resolve().parents[2] / "MHHC-BLE"
-CATEGORY = "MHHC-BLE"
+CATEGORY = NAME
 POINTS = {"Easy": 100, "Medium": 250, "Hard": 500}
 TIERS = {
     "Easy": (1, 2, 3, 4, 5, 6, 7, 20),
@@ -36,7 +37,7 @@ COMMANDS = {
     "format": "markdown",
     "link_target": None,
 }
-REVIEWED = "0316b8ed238c5672dcc296c6279fbe5bfc96fd2b8b819aaf88e18a680f385cd2"
+REVIEWED = "e6f95942becba21697640557768944234e4643e1cc185f72684359d1ebbe2a38"
 
 
 def catalog(root=SOURCE):
@@ -112,7 +113,7 @@ def reconcile(records, apply=False):
     for row in Challenges.query.all():
         key = (row.name or "").strip().casefold()
         category = (row.category or "").strip().casefold()
-        if category == CATEGORY.casefold() or key in names:
+        if category in (CATEGORY.casefold(), PREVIOUS.casefold()) or key in names:
             if key not in names or key in existing:
                 raise ValueError(f"Unexpected or duplicate challenge ID {row.id}")
             existing[key] = row
@@ -132,6 +133,8 @@ def reconcile(records, apply=False):
         if legacy:
             upgrades.append((row, fields))
         for field, expected in fields.items():
+            if apply and field == "category" and row.category == PREVIOUS:
+                continue
             if legacy and field in ("value", "description"):
                 continue
             if getattr(row, field) != expected:
@@ -162,9 +165,17 @@ def reconcile(records, apply=False):
             raise ValueError("Missing BLE commands page")
         db.session.add(Pages(**COMMANDS))
     elif page.files or any(
-        getattr(page, key) != value for key, value in COMMANDS.items()
+        getattr(page, key) != value
+        and not (
+            apply
+            and key == "content"
+            and page.content == value.replace(NAME, PREVIOUS, 1)
+        )
+        for key, value in COMMANDS.items()
     ):
         raise ValueError("Conflicting BLE commands page")
+    if apply:
+        rename_event()
     for row, fields in upgrades:
         row.value = fields["value"]
         row.description = fields["description"]
@@ -172,8 +183,9 @@ def reconcile(records, apply=False):
         db.session.add(
             Challenges(**fields, flags=[Flags(type="static", content=answer)])
         )
-    if missing or upgrades or page is None:
+    if apply and (missing or upgrades or page is None or db.session.dirty):
         db.session.commit()
+        clear_config()
         clear_pages()
         clear_challenges()
         clear_standings()
@@ -194,5 +206,5 @@ if __name__ == "__main__":
         db.session.remove()
         reconcile(records)
         print(
-            f"MHHC-BLE: {added} added, {len(records)} verified, theme {DEFAULT_THEME}, BLE commands verified"
+            f"{NAME}: {added} added, {len(records)} verified, theme {DEFAULT_THEME}, BLE commands verified"
         )

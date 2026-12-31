@@ -1,0 +1,67 @@
+/* MHHC media kit. Vite copies public/mhhc into the shipped static directory. */
+@font-face {
+  font-family: Archivo;
+  src: url(archivo.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Michroma;
+  src: url(michroma.woff2) format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Martian Mono";
+  src: url(martian-mono.woff2) format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+/* The texture is the original background from the HackDev player briefing. */
+.ble-hero, .jumbotron {
+  background: #101010;
+  color: #f4f4f4;
+  position: relative;
+  isolation: isolate;
+}
+.ble-hero::before, .jumbotron::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url(hackdev.png) center 46% / cover;
+  pointer-events: none;
+  z-index: -1;
+}
+.navbar .navbar-brand {
+  font: 400 1.02rem Michroma, sans-serif;
+  letter-spacing: -.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding: 0;
+  color: #f4f4f4;
+}
+.navbar [data-motion-toggle] {
+  background: transparent;
+  border: 0;
+  font: 400 .68rem "Martian Mono", monospace;
+  white-space: nowrap;
+  cursor: pointer;
+}
+@keyframes drift {
+  from { background-position: 48% 36%; }
+  to { background-position: 55% 68%; }
+}
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ble-hero::before, .jumbotron::before { animation: drift 19s ease-in-out infinite alternate; }
+  html:not(.motion-paused) :is(.hero-main h1,.jumbotron h1,.hero-actions,.steps li) {
+    animation: arrive .42s ease-out backwards;
+  }
+  .hero-actions, .steps li:nth-child(2) { animation-delay: .1s !important; }
+  .steps li:nth-child(3) { animation-delay: .2s !important; }
+}
+.motion-paused .ble-hero::before, .motion-paused .jumbotron::before,
+.motion-paused .signal path { animation-play-state: paused; }

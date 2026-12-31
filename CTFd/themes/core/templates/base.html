@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>{{ title or Configs.ctf_name }}</title>
+  <title>{% if title and not default_index and title != "M0DUL0CTF" %}{{ title }} · {% endif %}M0DUL0CTF</title>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   {% set brand = url_for('views.themes_beta', theme='core', path='mhhc/') %}
@@ -14,7 +14,9 @@
     {{ Assets.css("assets/scss/main.scss") }}
   {% endblock %}
 
-  <link rel="stylesheet" href="{{ brand }}theme.css">
+  <link rel="stylesheet" href="{{ brand }}identity.css">
+  <link rel="stylesheet" href="{{ brand }}theme.css?v=hackdev">
+  <script defer src="{{ brand }}motion.js"></script>
   {{ Plugins.styles }}
 
   {{ Assets.js("assets/js/color_mode_switcher.js", type=None) }}
@@ -42,7 +44,7 @@
 
   {{ Configs.theme_header }}
 </head>
-<body>
+<body class="m0-site">
 {% include "components/navbar.html" %}
 
 <main role="main">

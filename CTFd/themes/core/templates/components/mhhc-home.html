@@ -1,45 +1,64 @@
 <section class="ble-hero">
   <div class="container">
-    <div>
-      <p class="eyebrow">M0DUL0 &nbsp; / &nbsp; Capture the Flag</p>
-      <h1>MHHC-BLE</h1>
-      <p class="intro">Explore Bluetooth Low Energy on your <code>M0DUL0CTF</code> badge. Find the flags and submit them here to score points.</p>
-      <div class="hero-actions">
-        {% if authed() %}
-          <a class="btn" href="{{ url_for('challenges.listing') }}">View challenges <span aria-hidden="true">→</span></a>
-          <a href="{{ url_for('views.static_html', route='ble-commands') }}">BLE commands <span aria-hidden="true">↗</span></a>
-        {% elif registration_visible() %}
-          <a class="btn" href="{{ url_for('auth.register') }}">Register <span aria-hidden="true">→</span></a>
-          <a href="{{ url_for('auth.login') }}">Log in</a>
-        {% else %}
-          <a class="btn" href="{{ url_for('auth.login') }}">Log in <span aria-hidden="true">→</span></a>
-        {% endif %}
-      </div>
+    <div class="brief-line">
+      <span>HackDev Convergence v1.0</span>
+      <span><svg class="signal" aria-hidden="true" viewBox="0 0 36 30" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="15" r="2" fill="currentColor"/><path d="M11 9Q17 15 11 21"/><path d="M17 5Q27 15 17 25"/><path d="M23 1Q37 15 23 29"/></svg>Player briefing</span>
     </div>
-    <div class="scope" aria-hidden="true">
-      <svg viewBox="0 0 480 320" fill="none" stroke="currentColor">
-        <path d="M0 160H26V120H58V200H90V160H114 M366 160H390V120H422V200H454V160H480" stroke-width="2"/>
-        <g fill="currentColor"><circle cx="114" cy="160" r="4"/><circle cx="366" cy="160" r="4"/></g>
-      </svg>
-      <img src="{{ brand }}m0dul0.png" alt="">
-    </div>
-  </div>
-</section>
-<section class="container scoring">
-  <h2>Scoring</h2>
-  <div class="tiers">
-    {% for level, points, wave in [
-      ('Easy', 100, 'M0 26H45V6H95V26H140'),
-      ('Medium', 250, 'M0 26H20V6H55V26H85V6H120V26H140'),
-      ('Hard', 500, 'M0 26H10V6H30V26H50V6H65V26H80V6H100V26H115V6H130V26H140')
-    ] %}
+    <div class="hero-main">
       <div>
-        <h3>{{ level }}</h3>
-        <span>{{ points }} pts</span>
-        <svg viewBox="0 0 140 32" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-          <path d="{{ wave }}"/>
-        </svg>
+        <h1>M0DUL0CTF</h1>
+        <p class="intro">Bluetooth Low Energy<br>Capture the Flag</p>
+        <div class="hero-actions">
+          {% if authed() %}
+            <a class="btn" href="{{ url_for('challenges.listing') }}">View challenges <span aria-hidden="true">→</span></a>
+            <a href="{{ url_for('views.static_html', route='ble-commands') }}">BLE commands <span aria-hidden="true">↗</span></a>
+          {% elif registration_visible() %}
+            <a class="btn" href="{{ url_for('auth.register') }}">Register <span aria-hidden="true">→</span></a>
+            <a href="{{ url_for('auth.login') }}">Log in</a>
+          {% else %}
+            <a class="btn" href="{{ url_for('auth.login') }}">Log in <span aria-hidden="true">→</span></a>
+          {% endif %}
+        </div>
       </div>
-    {% endfor %}
+      <img class="community" src="{{ brand }}mhhc.svg" alt="Malaysia Hardware Hacking Community">
+    </div>
+    <div class="brief-line venue">
+      <time datetime="2027-01-30">30 January 2027</time>
+      <span>Xsolla Curine Academy, Kuala Lumpur</span>
+    </div>
   </div>
 </section>
+<div class="container briefing">
+  <section aria-labelledby="station-title">
+    <div class="section-line">
+      <h2 id="station-title">How to play</h2>
+      <span class="technical">5 stations &nbsp; / &nbsp; 20 challenges</span>
+    </div>
+    <ol class="steps">
+      <li><h3>Choose a station</h3>
+        Ask the crew for a board. Match its BLE address to the label at your station. Only one player connects to each ESP32 at a time.</li>
+      <li><h3>Connect over BLE</h3>
+        Use your own laptop. The booth supplies USB power. Find <code>M0DUL0CTF</code> and tackle the challenges in any order.</li>
+      <li><h3>Submit each flag twice</h3>
+        Send the raw value to the board, then submit <code>M0DUL0CTF{VALUE}</code> here. Disconnect when you finish your turn.</li>
+    </ol>
+  </section>
+  <section aria-labelledby="score-title">
+    <div class="section-line">
+      <h2 id="score-title">Scoring</h2>
+      <a href="{{ url_for('scoreboard.listing') }}">Scoreboard ↗</a>
+    </div>
+    <div class="tiers">
+      {% for level, count, points in [('Easy',8,100), ('Medium',8,250), ('Hard',4,500)] %}
+        <div><h3>{{ level }}</h3><span class="technical">{{ count }} challenges</span>
+          <strong>{{ points }} <small>pts</small></strong>
+        </div>
+      {% endfor %}
+    </div>
+    <p>CTFd records your official score. The board counter is shared. First place on the leaderboard wins.</p>
+  </section>
+  <section class="rules" aria-labelledby="rule-title">
+    <h2 id="rule-title">Competition rules</h2>
+    <p>Use only toolkit manuals and BLE documentation. No AI, write-ups, walkthroughs or other players’ solutions. Breaking a rule means immediate disqualification and no credit.</p>
+  </section>
+</div>

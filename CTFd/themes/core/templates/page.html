@@ -3,6 +3,16 @@
 {% block content %}
   {% if default_index %}
     {% include "components/mhhc-home.html" %}
+  {% elif request.view_args and request.view_args.get("route") == "ble-commands" %}
+    <div class="jumbotron">
+      <div class="container">
+        <p class="eyebrow">M0DUL0CTF &nbsp; / &nbsp; Linux &amp; BlueZ</p>
+        <h1>BLE commands</h1>
+      </div>
+    </div>
+    <article class="container page-content command-guide">
+      {{ content | safe }}
+    </article>
   {% else %}
     <div class="container page-content">
       {{ content | safe }}

@@ -11,7 +11,7 @@ from pathlib import Path
 
 HERDR = shutil.which("herdr")
 REVIEWS = {
-    "grok": "Check scripts/ble.py for correct 100/250/500 scores, safe upgrades and conflict rejection.",
+    "grok": "Check scripts/ble.py and scripts/ble_brand.py for name-only upgrades, preserved 100/250/500 scores and conflict rejection.",
     "opencode": "Review scripts/ble_commands.md and all 20 tasks in scripts/ble_tasks.json for clear actions and order.",
 }
 
@@ -23,7 +23,7 @@ def review(agent, pane):
             f"Read-only MHHC-BLE review. {REVIEWS[agent]} Read only the named files. "
             "No edits, database or answers. Mandatory ping back to the waiting Codex process: "
             f"run printf '%s\\n' 'PASS evidence' > {reply} with your own brief evidence "
-            "or use ISSUES or BLOCKED instead. One line, 25 words maximum."
+            "or use ISSUES or BLOCKED instead. One plain text line, under 15 words including status."
         )
         subprocess.run(  # noqa: S603 - fixed CLI arguments, no shell
             [HERDR, "agent", "prompt", pane, prompt],

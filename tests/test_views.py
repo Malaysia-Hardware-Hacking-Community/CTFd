@@ -31,6 +31,10 @@ def test_index():
             r = client.get("/")
             assert r.status_code == 200
             assert b"ble-hero" in r.data
+            assert b"M0DUL0CTF" in r.data
+            assert b"5 stations" in r.data
+            assert b"one player connects to each ESP32" in r.data
+            assert b"data-motion-toggle" in r.data
             assert b"ble-commands" not in r.data
 
             page = Pages.query.filter_by(route="index").one()

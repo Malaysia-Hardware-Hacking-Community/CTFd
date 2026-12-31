@@ -1,4 +1,4 @@
-# MHHC-BLE commands
+# M0DUL0CTF commands
 
 Use only your assigned `M0DUL0CTF` badge. Run these commands in the same Bash terminal. You need BlueZ, `xxd` and either `gratttool` or `gatttool`.
 

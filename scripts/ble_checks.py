@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from CTFd.config import TestingConfig
 from CTFd.models import Challenges, Pages, db
-from CTFd.utils import set_config
+from CTFd.utils import get_config, set_config
 from scripts.ble import SOURCE, catalog, reconcile
 from scripts.ble_review import review
 from tests.helpers import create_ctfd, login_as_user, register_user, setup_ctfd
@@ -88,6 +88,16 @@ class BleChecks(unittest.TestCase):
                 db.session.remove()
                 self.assertEqual(reconcile(records, apply=True), 0)
                 ids = {row.position: row.id for row in Challenges.query.all()}
+                set_config("ctf_name", "MHHC-BLE")
+                guide = Pages.query.filter_by(route="ble-commands").one()
+                guide.content = guide.content.replace("M0DUL0CTF", "MHHC-BLE", 1)
+                for row in Challenges.query.all():
+                    row.category = "MHHC-BLE"
+                db.session.commit()
+                self.assertEqual(reconcile(records, apply=True), 0)
+                db.session.remove()
+                self.assertEqual(get_config("ctf_name"), "M0DUL0CTF")
+                self.assertEqual(reconcile(records), 0)
                 for row in Challenges.query.all():
                     row.value = 100
                     row.description = row.description.partition("\n\n")[2]

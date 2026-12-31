@@ -9,7 +9,7 @@
             height="25"
         >
       {% else %}
-        <img src="{{ brand }}mark.svg" width="40" height="40" alt=""> MHHC
+        <img src="{{ brand }}m0dul0.png" width="55" height="55" alt=""> M0DUL0CTF
       {% endif %}
     </a>
 
@@ -22,6 +22,11 @@
 
     <div class="collapse navbar-collapse" id="base-navbars">
       <ul class="navbar-nav me-auto">
+        <li class="nav-item">
+          <a class="nav-link" href="{{ url_for('challenges.listing') }}">
+            {% trans %}Challenges{% endtrans %}
+          </a>
+        </li>
         {% for page in Plugins.user_menu_pages %}
           <li class="nav-item">
             <a class="nav-link" href="{{ page.route }}" {% if page.link_target %}target="{{ page.link_target }}"{% endif %}>
@@ -54,11 +59,6 @@
           </li>
         {% endif %}
 
-        <li class="nav-item">
-          <a class="nav-link" href="{{ url_for('challenges.listing') }}">
-            {% trans %}Challenges{% endtrans %}
-          </a>
-        </li>
       </ul>
 
       <hr class="d-xl-none">
@@ -131,6 +131,9 @@
           </li>
         {% endif %}
 
+        <li class="nav-item">
+          <button type="button" class="nav-link" data-motion-toggle>Pause motion</button>
+        </li>
         <li class="nav-item dropdown">
           <button class="nav-link dropdown-toggle" aria-label="{% trans %}Change language{% endtrans %}" type="button" data-bs-toggle="dropdown" aria-expanded="false">
             <i class="fas fa-language d-none d-xl-inline"></i>
