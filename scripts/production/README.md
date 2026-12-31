@@ -15,7 +15,22 @@ scripts/production/ctl setup
 
 When the check reports `unclaimed`, setup asks for a new name, email and password. It creates one hidden administrator, retains the event settings, challenges and guide, and takes a backup. If the check reports `claimed`, skip setup. Restarting storage preserves accounts.
 
-This starts storage only. The existing private proxy guard checks the SQLite preview. Production still needs a web service and an ingress guard that confirms a claimed MariaDB event before opening any route. Never publish an unclaimed site.
+## Open private production access
+
+After setup, run the following from the VM.
+
+```sh
+cd ~/projects/CTFd
+scripts/production/ctl private
+```
+
+Open the printed HTTPS admin URL on an enrolled laptop connected to Tailscale. Keep that URL private. Production requires the existing CTFd node, laptop grants and Serve mapping. The command refuses an unclaimed event or a running preview proxy. If the private policy check fails, inspect the CTFd node enrollment, laptop grants and Serve mapping. Keep the preview and production proxy separate.
+
+Gunicorn uses a Unix socket under the operator’s runtime directory. The organizer proxy accepts only the enrolled private host on loopback port 8008. It rejects setup requests and the public hostname. The website and private proxy start on demand. No public listener, Cloudflare route or event schedule is installed by this procedure.
+
+To stop private access while keeping backups running, run `scripts/production/ctl offline`. This stops the production web service and its private CTFd node. It leaves the desktop node alone.
+
+To rehearse without claiming production or starting Tailscale, run `scripts/production/ctl test-web`. It verifies the latest snapshot and runs Gunicorn, Redis and the compiled private proxy in a disposable network namespace. It checks login, private admin access, the command guide, the catalog and access denials. It cannot confirm connectivity from an enrolled laptop.
 
 ## Run the SQLite preview instead
 
@@ -47,6 +62,7 @@ After stopping web traffic, run these commands on the VM. They preserve the acco
 
 ```sh
 cd ~/projects/CTFd
+scripts/production/ctl offline &&
 scripts/production/ctl backup &&
 scripts/production/ctl verify &&
 systemctl --user disable --now m0dul0-data.service
@@ -58,6 +74,6 @@ Keep the MariaDB and upload volumes. Production leaderboard CSV export and destr
 
 The VM needs the stopped SQLite preview, the local Podman images named in `ctl`, and the private hostname in `~/.local/state/ctfd/proxy.env`. The source must contain no players or uploads. Run `scripts/production/ctl stage` for a disposable migration. Run `scripts/production/ctl init` once on a new VM to create persistent volumes, private credentials and the first verified backup. It refuses existing state. The seed omits the rehearsal admin and activity.
 
-Install the storage units with `scripts/ctfd-storage.sh` from the reviewed omen-dotfiles checkout. The installer pins a copy of the controller. Stop storage and rerun the installer after changing that controller. Redis is an ephemeral cache. Only the MariaDB volume and uploads persist.
+Install the storage units with `scripts/ctfd-storage.sh` from the reviewed omen-dotfiles checkout. The installer pins a copy of the controller. Stop private access and storage and rerun the installer after changing that controller. Then run `scripts/ctfd-web.sh` from the same omen-dotfiles checkout to pin the private proxy and install the inactive web units. The installer checks the existing private node policy files before proceeding. Redis is an ephemeral cache. Only the MariaDB volume and uploads persist.
 
 If initialization stops before creating `ready`, keep the private state, secret and volumes. Never delete them automatically or retry against a populated database. Check the recorded container IDs and volumes against Podman. If both containers exist and the data is complete, run `ctl check`, `ctl backup` and `ctl verify` from the checkout. Only after all three pass, restore the completion marker with `touch ~/.local/state/m0dul0ctf/ready`. For partial imports or missing resources, keep the original intact and rebuild from the stopped preview in a clean environment.
